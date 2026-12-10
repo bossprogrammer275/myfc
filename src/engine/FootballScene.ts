@@ -365,18 +365,19 @@ export class FootballScene {
     if (!this.running || this.disposed) return;
 
     const frameDelta = Math.min(this.clock.getDelta(), 0.05);
-    this.accumulator += frameDelta;
 
-    while (this.accumulator >= FIXED_STEP) {
-      this.fixedUpdate(FIXED_STEP);
-      this.accumulator -= FIXED_STEP;
-    }
-
+    // Evaluate the FBX pose before physics reads the foot sockets this frame.
     this.animationController.update(
       frameDelta,
       this.resolveLocomotionState(),
       this.getAnimationPlaybackRate(),
     );
+
+    this.accumulator += frameDelta;
+    while (this.accumulator >= FIXED_STEP) {
+      this.fixedUpdate(FIXED_STEP);
+      this.accumulator -= FIXED_STEP;
+    }
 
     this.syncVisuals(this.accumulator / FIXED_STEP);
     this.updateCamera(frameDelta);
@@ -439,6 +440,22 @@ export class FootballScene {
 
     this.characterController.computeColliderMovement(this.playerCollider, desired);
     const corrected = this.characterController.computedMovement();
+    if (
+      Math.abs(corrected.x - desired.x) > 0.0005 ||
+      Math.abs(corrected.z - desired.z) > 0.0005
+    ) {
+      this.currentVelocity.set(
+        corrected.x / Math.max(delta, 0.001),
+        0,
+        corrected.z / Math.max(delta, 0.001),
+      );
+      const correctedSpeed = this.currentVelocity.length();
+      if (correctedSpeed > 0.05) {
+        this.movementDirection.copy(this.currentVelocity).multiplyScalar(1 / correctedSpeed);
+      } else {
+        this.movementDirection.set(0, 0, 0);
+      }
+    }
     this.playerBody.setNextKinematicTranslation({
       x: current.x + corrected.x,
       y: current.y + corrected.y,
@@ -486,14 +503,14 @@ export class FootballScene {
 
     if (this.pendingKickFoot) {
       this.processPendingKick(delta);
-    } else if (speed > 0.45) {
+    } else if (speed > 0.45 && !this.animationController.isOneShotPlaying) {
       this.tryDribbleTouch(delta);
     }
 
     this.captureFootSocketPositions();
     this.movementLabel = this.resolveLocomotionState().toUpperCase();
     if (this.movementLabel === 'DRIBBLE') this.movementLabel = 'Dribble';
-  };
+  }
 
   private approachVector(
     current: THREE.Vector3,
@@ -563,9 +580,14 @@ export class FootballScene {
   }
 
   private requestKick(foot: KickFoot): void {
-    this.animationController.playKick(foot);
+    if (!this.animationController.playKick(foot)) {
+      console.warn('[MYFC] The ' + foot + '-foot FBX kick clip is not loaded yet.');
+      return;
+    }
+
     this.pendingKickFoot = foot;
-    this.pendingKickUntil = this.elapsed + 1.15;
+    this.pendingKickUntil =
+      this.elapsed + this.animationController.getKickDuration(foot) + 0.18;
   }
 
   private processPendingKick(delta: number): void {
