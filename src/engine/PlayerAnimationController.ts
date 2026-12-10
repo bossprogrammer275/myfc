@@ -223,7 +223,7 @@ export class PlayerAnimationController {
 
   async load(
     playerRoot: THREE.Object3D,
-    assetsToLoad: AnimationAsset[] = ANIMATION_ASSETS.filter((asset) => asset.loop),
+    assetsToLoad: AnimationAsset[] = ANIMATION_ASSETS.filter((asset) => asset.key === 'idle' || asset.key === 'jog'),
     yieldBetweenAssets = false,
   ): Promise<string[]> {
     if (this.disposed) return [];
@@ -365,13 +365,13 @@ export class PlayerAnimationController {
 
   getPendingAssetUrls(): string[] {
     return ANIMATION_ASSETS
-      .filter((asset) => !this.clips.has(asset.key))
+      .filter((asset) => asset.key !== 'idle' && asset.key !== 'jog' && !this.clips.has(asset.key))
       .map((asset) => ANIMATION_DIRECTORY + asset.file);
   }
 
   async loadRemaining(): Promise<string[]> {
     if (!this.playerRoot || this.disposed) return [];
-    const actionAssets = ANIMATION_ASSETS.filter((asset) => !asset.loop);
+    const actionAssets = ANIMATION_ASSETS.filter((asset) => asset.key !== 'idle' && asset.key !== 'jog');
     return this.load(this.playerRoot, actionAssets, true);
   }
 

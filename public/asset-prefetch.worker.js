@@ -7,9 +7,9 @@ self.addEventListener('message', (event) => {
 
 async function prefetchAssets(urls) {
   let completed = 0;
-  const cache = await caches.open(CACHE_NAME);
 
   try {
+    const cache = await caches.open(CACHE_NAME);
     for (const rawUrl of urls) {
       const url = new URL(rawUrl, self.location.origin);
       if (url.origin !== self.location.origin ||

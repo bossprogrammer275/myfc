@@ -349,7 +349,7 @@ export class FootballScene {
       this.animationController.loadedAnimationCount +
       '/' +
       this.animationController.totalAnimationCount +
-      ' core locomotion FBX clips ready';
+      ' idle/jog clips ready · run and actions loading';
     if (missingAnimations.length > 0) {
       this.animationStatus += ' · missing ' + missingAnimations
         .map((name) => name.replace(/\.fbx$/i, ''))
@@ -397,10 +397,16 @@ export class FootballScene {
 
     await new Promise<void>((resolve) => {
       let settled = false;
-      const worker = new Worker('/asset-prefetch.worker.js', {
-        type: 'module',
-        name: 'myfc-asset-prefetch',
-      });
+      let worker: Worker;
+      try {
+        worker = new Worker('/asset-prefetch.worker.js', {
+          type: 'module',
+          name: 'myfc-asset-prefetch',
+        });
+      } catch {
+        resolve();
+        return;
+      }
       const finish = () => {
         if (settled) return;
         settled = true;
