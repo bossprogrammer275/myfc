@@ -110,15 +110,12 @@ export class FootballScene {
 
   private currentPlayerYaw = 0;
   private previousPlayerYaw = 0;
-  private pendingKickFoot: KickFoot | null = null;
-  private pendingKickUntil = 0;
   private dribbleAnimationActive = false;
   private running = false;
   private disposed = false;
   private frameHandle = 0;
   private accumulator = 0;
   private resetRequested = false;
-  private lastDribbleTouch = 0;
   private elapsed = 0;
   private status = 'Loading player and ball assets…';
   private movementLabel = 'Idle';
