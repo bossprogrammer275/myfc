@@ -805,13 +805,14 @@ export class FootballScene {
     }, true);
 
     this.knuckleballActive = action === 'shoot' && this.knuckleballRequested;
-    this.knuckleballRequested = false;
+    if (action === 'shoot') this.knuckleballRequested = false;
     this.knucklePhaseA = (this.elapsed * 7.5) % (Math.PI * 2);
     this.knucklePhaseB = (this.elapsed * 5.3 + 1.7) % (Math.PI * 2);
 
-    const spin = this.ballBody.angvel();
     this.spinAxis.crossVectors(direction, this.up).normalize();
-    const backspin = (action === 'pass' ? 2.3 : action === 'shoot' ? 4.2 : 1.1) * Math.PI * 2;
+    const backspin = this.knuckleballActive
+      ? 0
+      : (action === 'pass' ? 2.3 : action === 'shoot' ? 4.2 : 1.1) * Math.PI * 2;
     this.ballBody.setAngvel({
       x: this.spinAxis.x * backspin,
       y: 0,
