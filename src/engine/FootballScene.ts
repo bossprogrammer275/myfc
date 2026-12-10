@@ -551,46 +551,35 @@ export class FootballScene {
       return 'walk';
     }
 
-    const playerPosition = this.currentPlayerPosition;
-    const ballPosition = this.currentBallPosition;
-    const distanceToBall = Math.hypot(
-      playerPosition.x - ballPosition.x,
-      playerPosition.z - ballPosition.z,
-    );
-
-    // Separate enter/exit radii stop the dribble state flickering at one threshold.
-    if (this.dribbleAnimationActive) {
-      if (distanceToBall > 1.55 || speed < 0.5) {
-        this.dribbleAnimationActive = false;
-      }
-    } else if (distanceToBall < 1.15 && speed > 0.7) {
+    if (this.hasPossession && speed > 0.45) {
       this.dribbleAnimationActive = true;
+      return 'dribble';
     }
+    this.dribbleAnimationActive = false;
 
-    if (this.dribbleAnimationActive) return 'dribble';
-    if (speed < 2.15) return 'walk';
-    if (speed < 2.95) return 'jog';
-    if (speed < 4.25) return 'run';
+    if (speed < 1.95) return 'walk';
+    if (speed < 3.05) return 'jog';
+    if (speed < 4.35) return 'run';
     return 'sprint';
   }
 
-  private getAnimationPlaybackRate(): number {
-    const state = this.resolveLocomotionState();
-    if (state === 'idle') return 1;
+  private getAnimationPlaybackRate(state?: LocomotionState): number {
+    const currentState = state ?? this.resolveLocomotionState();
+    if (currentState === 'idle') return 1;
 
     const nominalSpeed: Record<LocomotionState, number> = {
       idle: 1,
       walk: 1.55,
       jog: 2.55,
-      run: 3.2,
-      sprint: PLAYER_SPRINT_SPEED,
-      dribble: 2.9,
+      run: 3.25,
+      sprint: 5.1,
+      dribble: 2.55,
     };
 
     return THREE.MathUtils.clamp(
-      this.currentVelocity.length() / nominalSpeed[state],
-      0.82,
-      1.18,
+      this.currentVelocity.length() / nominalSpeed[currentState],
+      0.55,
+      1.32,
     );
   }
 
@@ -599,129 +588,400 @@ export class FootballScene {
     target: THREE.Vector3,
   ): boolean {
     if (!socket) return false;
-
     this.playerVisual.updateMatrixWorld(true);
     socket.updateWorldMatrix(true, false);
     socket.getWorldPosition(target);
     return true;
   }
 
-  private requestKick(foot: KickFoot): void {
-    if (!this.animationController.playKick(foot)) {
-      console.warn('[MYFC] The ' + foot + '-foot FBX kick clip is not loaded yet.');
-      return;
-    }
+  private getNearestFoot(ballPosition: THREE.Vector3): KickFoot {
+    const hasRight = this.getSocketContactTarget(this.rightFootSocket, this.contactTarget);
+    const rightDistance = hasRight
+      ? this.contactTarget.distanceToSquared(ballPosition)
+      : Number.POSITIVE_INFINITY;
+    const hasLeft = this.getSocketContactTarget(this.leftFootSocket, this.socketWorld);
+    const leftDistance = hasLeft
+      ? this.socketWorld.distanceToSquared(ballPosition)
+      : Number.POSITIVE_INFINITY;
 
-    this.pendingKickFoot = foot;
-    this.pendingKickUntil =
-      this.elapsed + this.animationController.getKickDuration(foot) + 0.18;
+    if (Math.abs(rightDistance - leftDistance) < 0.0001) {
+      const dx = ballPosition.x - this.currentPlayerPosition.x;
+      const dz = ballPosition.z - this.currentPlayerPosition.z;
+      const localX = dx * Math.cos(this.currentPlayerYaw) - dz * Math.sin(this.currentPlayerYaw);
+      return localX >= 0 ? 'right' : 'left';
+    }
+    return rightDistance <= leftDistance ? 'right' : 'left';
   }
 
-  private processPendingKick(delta: number): void {
-    const foot = this.pendingKickFoot;
-    if (!foot) return;
+  private requestBallAction(action: 'pass' | 'shoot', forcedFoot?: KickFoot): void {
+    if (this.pendingBallAction || this.animationController.isOneShotPlaying) return;
 
-    if (this.elapsed > this.pendingKickUntil) {
-      this.pendingKickFoot = null;
+    const ballPosition = this.ballBody.translation();
+    this.ballWorld.set(ballPosition.x, ballPosition.y, ballPosition.z);
+    const distance = Math.hypot(
+      this.currentPlayerPosition.x - ballPosition.x,
+      this.currentPlayerPosition.z - ballPosition.z,
+    );
+    if (distance > 1.9 || ballPosition.y > 1.25) return;
+
+    const foot = forcedFoot ?? this.getNearestFoot(this.ballWorld);
+    const started = action === 'pass'
+      ? this.animationController.playPass(foot)
+      : this.animationController.playShoot(foot);
+    if (!started) return;
+
+    this.pendingBallAction = action;
+    this.pendingActionFoot = foot;
+    this.pendingActionStarted = this.elapsed;
+    const duration = action === 'pass'
+      ? this.animationController.getPassDuration(foot)
+      : this.animationController.getShootDuration(foot);
+    this.pendingActionUntil = this.elapsed + Math.max(0.35, duration) + 0.14;
+    this.hasPossession = false;
+    this.dribbleAnimationActive = false;
+  }
+
+  private requestHeader(): void {
+    if (this.pendingBallAction || this.animationController.isOneShotPlaying) return;
+    if (!this.getSocketContactTarget(this.headSocket, this.contactTarget)) return;
+
+    const ballPosition = this.ballBody.translation();
+    this.ballWorld.set(ballPosition.x, ballPosition.y, ballPosition.z);
+    if (ballPosition.y < 0.72 || this.contactTarget.distanceTo(this.ballWorld) > 1.35) return;
+    if (!this.animationController.playHeader()) return;
+
+    this.pendingBallAction = 'header';
+    this.pendingActionStarted = this.elapsed;
+    this.pendingActionUntil =
+      this.elapsed + this.animationController.getHeaderDuration() + 0.14;
+    this.hasPossession = false;
+  }
+
+  private requestTurn(): void {
+    if (!this.hasPossession || this.pendingBallAction || this.animationController.isOneShotPlaying) return;
+    if (this.elapsed - this.lastTurnAt < 1.25) return;
+
+    const yawDelta = Math.atan2(
+      Math.sin(this.currentPlayerYaw - this.previousPlayerYaw),
+      Math.cos(this.currentPlayerYaw - this.previousPlayerYaw),
+    );
+    const turn: TurnDirection = yawDelta < 0 ? 'left' : 'right';
+    if (this.animationController.playTurn(turn)) {
+      this.lastTurnAt = this.elapsed;
+    }
+  }
+
+  private processPendingBallAction(delta: number): void {
+    const action = this.pendingBallAction;
+    if (!action) return;
+
+    if (this.elapsed > this.pendingActionUntil) {
+      this.pendingBallAction = null;
       return;
     }
 
-    const socket = foot === 'right' ? this.rightFootSocket : this.leftFootSocket;
+    const isHeader = action === 'header';
+    const socket = isHeader
+      ? this.headSocket
+      : this.pendingActionFoot === 'right'
+        ? this.rightFootSocket
+        : this.leftFootSocket;
     if (!this.getSocketContactTarget(socket, this.contactTarget)) {
-      this.pendingKickFoot = null;
+      this.pendingBallAction = null;
       return;
     }
 
     const ballPosition = this.ballBody.translation();
     this.ballWorld.set(ballPosition.x, ballPosition.y, ballPosition.z);
-
-    // The named socket is the foot contact point. Account for the ball radius
-    // and a small shoe/contact margin, rather than using a broad player-radius test.
     const contactDistance = this.contactTarget.distanceTo(this.ballWorld);
-    if (contactDistance > this.ballRadius + 0.22) return;
 
-    const previousFootPosition = foot === 'right'
+    const duration = isHeader
+      ? this.animationController.getHeaderDuration()
+      : action === 'pass'
+        ? this.animationController.getPassDuration(this.pendingActionFoot)
+        : this.animationController.getShootDuration(this.pendingActionFoot);
+    const elapsedAction = this.elapsed - this.pendingActionStarted;
+    const minimumWindup = Math.max(0.12, duration * (isHeader ? 0.22 : 0.2));
+    if (elapsedAction < minimumWindup) return;
+
+    const previousSocket = isHeader
       ? this.previousRightFootPosition
-      : this.previousLeftFootPosition;
+      : this.pendingActionFoot === 'right'
+        ? this.previousRightFootPosition
+        : this.previousLeftFootPosition;
 
     this.socketVelocity
       .copy(this.contactTarget)
-      .sub(previousFootPosition)
+      .sub(previousSocket)
       .multiplyScalar(1 / Math.max(delta, 0.001));
+
+    const maximumContactDistance = isHeader
+      ? this.ballRadius + 0.34
+      : this.ballRadius + 0.31;
+    const lateFallback = elapsedAction >= duration * 0.78
+      && contactDistance <= this.ballRadius + 0.62;
+    const socketHasStruck = this.socketVelocity.length() > (isHeader ? 0.6 : 1.15);
+    if (contactDistance > maximumContactDistance && !lateFallback) return;
+    if (!socketHasStruck && !lateFallback) return;
 
     const facing = this.forward.set(0, 0, 1).applyAxisAngle(
       this.up,
       this.currentPlayerYaw,
     );
+    const direction = this.currentVelocity.lengthSq() > 0.2
+      ? this.movementDirection.clone()
+      : facing.clone();
 
-    this.kickDirection
-      .set(this.socketVelocity.x, 0, this.socketVelocity.z)
-      .multiplyScalar(0.58)
-      .addScaledVector(this.currentVelocity, 0.17)
-      .addScaledVector(facing, 0.25);
-
-    if (this.kickDirection.lengthSq() < 0.04) {
-      this.kickDirection.copy(facing);
+    let targetSpeed: number;
+    let liftSpeed: number;
+    if (isHeader) {
+      targetSpeed = 8.5 + this.currentVelocity.length() * 0.45;
+      liftSpeed = 3.1;
+    } else if (action === 'pass') {
+      targetSpeed = THREE.MathUtils.clamp(
+        9.5 + this.currentVelocity.length() * 0.9 + this.socketVelocity.length() * 0.18,
+        8.5,
+        15.5,
+      );
+      liftSpeed = 0.9;
+    } else {
+      targetSpeed = THREE.MathUtils.clamp(
+        21 + this.currentVelocity.length() * 1.35 + this.socketVelocity.length() * 0.22,
+        19,
+        31,
+      );
+      liftSpeed = 2.8;
     }
-    this.kickDirection.normalize();
-
-    const power = THREE.MathUtils.clamp(
-      4.8 + this.socketVelocity.length() * 0.18,
-      4.5,
-      7,
-    );
-    const lift = THREE.MathUtils.clamp(
-      0.35 + Math.max(0, this.socketVelocity.y) * 0.08,
-      0.35,
-      1.05,
-    );
 
     this.ballBody.applyImpulse({
-      x: this.kickDirection.x * power,
-      y: lift,
-      z: this.kickDirection.z * power,
+      x: direction.x * BALL_MASS * targetSpeed,
+      y: BALL_MASS * liftSpeed,
+      z: direction.z * BALL_MASS * targetSpeed,
     }, true);
 
-    this.pendingKickFoot = null;
-    this.lastDribbleTouch = this.elapsed;
+    const spin = this.ballBody.angvel();
+    this.spinAxis.crossVectors(direction, this.up).normalize();
+    const backspin = action === 'pass' ? 2.3 : action === 'shoot' ? 4.2 : 1.1;
+    this.ballBody.setAngvel({
+      x: spin.x + this.spinAxis.x * backspin,
+      y: spin.y,
+      z: spin.z + this.spinAxis.z * backspin,
+    }, true);
+
+    this.pendingBallAction = null;
+    this.hasPossession = false;
   }
 
-  private tryDribbleTouch(_delta: number): void {
-    if (this.elapsed - this.lastDribbleTouch < 0.18) return;
+  private tryAutoReceive(): void {
+    if (this.hasPossession || this.animationController.isOneShotPlaying) return;
+    if (this.elapsed - this.lastReceiveAt < 1.6) return;
+
+    const ballPosition = this.ballBody.translation();
+    this.playerToBall.set(
+      ballPosition.x - this.currentPlayerPosition.x,
+      0,
+      ballPosition.z - this.currentPlayerPosition.z,
+    );
+    const distance = this.playerToBall.length();
+    if (distance > 1.7 || ballPosition.y > 1.4) return;
+
+    const velocity = this.ballBody.linvel();
+    const towardPlayer = distance > 0.001
+      ? (velocity.x * -this.playerToBall.x + velocity.z * -this.playerToBall.z) / distance
+      : 0;
+    if (towardPlayer < 0.5 || Math.hypot(velocity.x, velocity.y, velocity.z) < 2.2) return;
+
+    if (this.animationController.playReceive()) {
+      this.lastReceiveAt = this.elapsed;
+    }
+  }
+
+  private tryAutoAcquirePossession(): void {
+    if (this.hasPossession || this.pendingBallAction || this.animationController.isOneShotPlaying) return;
+
+    const ballPosition = this.ballBody.translation();
+    const velocity = this.ballBody.linvel();
+    const ballSpeed = Math.hypot(velocity.x, velocity.y, velocity.z);
+    const horizontalDistance = Math.hypot(
+      this.currentPlayerPosition.x - ballPosition.x,
+      this.currentPlayerPosition.z - ballPosition.z,
+    );
+    if (horizontalDistance > 1.3 || ballPosition.y > 1.0) return;
+
+    const toPlayer = this.playerToBall
+      .set(
+        this.currentPlayerPosition.x - ballPosition.x,
+        0,
+        this.currentPlayerPosition.z - ballPosition.z,
+      )
+      .normalize();
+    const travellingTowardPlayer = velocity.x * toPlayer.x + velocity.z * toPlayer.z > 0.25;
+    if (ballSpeed > 8.5 && !travellingTowardPlayer) return;
+
+    this.hasPossession = true;
+  }
+
+  private updateBallPossessionForce(): void {
+    if (!this.hasPossession || this.pendingBallAction) return;
 
     const ballPosition = this.ballBody.translation();
     this.ballWorld.set(ballPosition.x, ballPosition.y, ballPosition.z);
 
-    const hasRight = this.getSocketContactTarget(
-      this.rightFootSocket,
-      this.contactTarget,
-    );
-    const rightDistance = hasRight
-      ? this.contactTarget.distanceTo(this.ballWorld)
+    const right = this.getSocketContactTarget(this.rightFootSocket, this.contactTarget);
+    const rightDistance = right
+      ? this.contactTarget.distanceToSquared(this.ballWorld)
       : Number.POSITIVE_INFINITY;
-
-    const hasLeft = this.getSocketContactTarget(
-      this.leftFootSocket,
-      this.socketWorld,
-    );
-    const leftDistance = hasLeft
-      ? this.socketWorld.distanceTo(this.ballWorld)
+    const left = this.getSocketContactTarget(this.leftFootSocket, this.socketWorld);
+    const leftDistance = left
+      ? this.socketWorld.distanceToSquared(this.ballWorld)
       : Number.POSITIVE_INFINITY;
+    if (!right && !left) return;
 
-    const closestDistance = Math.min(rightDistance, leftDistance);
-    if (closestDistance > this.ballRadius + 0.22) return;
+    const foot = rightDistance <= leftDistance ? this.contactTarget : this.socketWorld;
+    const facing = this.forward.set(0, 0, 1).applyAxisAngle(
+      this.up,
+      this.currentPlayerYaw,
+    );
+    this.ballTarget.copy(foot).addScaledVector(facing, this.ballRadius + 0.17);
+    this.ballTarget.y = this.ballRadius + 0.015;
 
-    const direction = this.currentVelocity.lengthSq() > 0.05
-      ? this.movementDirection
-      : this.forward.set(0, 0, 1).applyAxisAngle(this.up, this.currentPlayerYaw);
+    this.possessionError.subVectors(this.ballTarget, this.ballWorld);
+    const velocity = this.ballBody.linvel();
+    const acceleration = this.possessionError.multiplyScalar(34);
+    acceleration.x -= velocity.x * 8.5;
+    acceleration.y -= velocity.y * 8;
+    acceleration.z -= velocity.z * 8.5;
 
-    this.ballBody.applyImpulse({
-      x: direction.x * 0.34,
-      y: 0.018,
-      z: direction.z * 0.34,
+    const magnitude = acceleration.length();
+    if (magnitude > 42) acceleration.multiplyScalar(42 / magnitude);
+
+    this.ballBody.addForce({
+      x: acceleration.x * BALL_MASS,
+      y: acceleration.y * BALL_MASS,
+      z: acceleration.z * BALL_MASS,
     }, true);
+  }
 
-    this.lastDribbleTouch = this.elapsed;
+  private applyBallAerodynamics(): void {
+    const velocity = this.ballBody.linvel();
+    this.ballVelocity.set(velocity.x, velocity.y, velocity.z);
+    const speed = this.ballVelocity.length();
+
+    if (speed > 0.01) {
+      const dragCoefficient = speed < 8
+        ? 0.46
+        : speed > 14
+          ? 0.2
+          : 0.46 - ((speed - 8) / 6) * 0.26;
+
+      this.aerodynamicForce
+        .copy(this.ballVelocity)
+        .multiplyScalar(-0.5 * AIR_DENSITY * BALL_CROSS_SECTION * dragCoefficient * speed);
+
+      const angular = this.ballBody.angvel();
+      this.ballSpin.set(angular.x, angular.y, angular.z);
+      const spinRate = this.ballSpin.length();
+      if (spinRate > 0.01) {
+        const spinRatio = this.ballRadius * spinRate / speed;
+        const liftCoefficient = 1 / (2 + 1 / spinRatio);
+        this.magnusDirection.crossVectors(this.ballSpin, this.ballVelocity);
+        if (this.magnusDirection.lengthSq() > 0.000001) {
+          this.aerodynamicForce.addScaledVector(
+            this.magnusDirection.normalize(),
+            0.5 * AIR_DENSITY * BALL_CROSS_SECTION * liftCoefficient * speed * speed,
+          );
+        }
+      }
+
+      this.ballBody.addForce({
+        x: this.aerodynamicForce.x,
+        y: this.aerodynamicForce.y,
+        z: this.aerodynamicForce.z,
+      }, true);
+    }
+
+    const angular = this.ballBody.angvel();
+    const position = this.ballBody.translation();
+    const spinDamping = position.y > this.ballRadius + 0.01 ? 7 : 2.5;
+    const damping = Math.exp(-FIXED_STEP / spinDamping);
+    this.ballBody.setAngvel({
+      x: angular.x * damping,
+      y: angular.y * damping,
+      z: angular.z * damping,
+    }, true);
+  }
+
+  private resolveBallGroundContact(delta: number): void {
+    const position = this.ballBody.translation();
+    if (position.y >= this.ballRadius) return;
+
+    position.y = this.ballRadius;
+    this.ballBody.setTranslation(position, true);
+
+    const velocity = this.ballBody.linvel();
+    const angular = this.ballBody.angvel();
+    const inertia = (2 / 3) * BALL_MASS * this.ballRadius * this.ballRadius;
+
+    if (velocity.y < -0.5) {
+      const normalSpeed = -velocity.y;
+      const restitution = THREE.MathUtils.clamp(
+        0.8 - 0.022 * normalSpeed,
+        0.4,
+        0.8,
+      );
+      velocity.y = normalSpeed * restitution;
+
+      const contactX = velocity.x + this.ballRadius * angular.z;
+      const contactZ = velocity.z - this.ballRadius * angular.x;
+      const contactSpeed = Math.hypot(contactX, contactZ);
+      if (contactSpeed > 0.0001) {
+        const impulse = Math.min(
+          DRY_SURFACE_FRICTION * BALL_MASS * (1 + restitution) * normalSpeed,
+          0.4 * BALL_MASS * contactSpeed,
+        );
+        const ux = contactX / contactSpeed;
+        const uz = contactZ / contactSpeed;
+        velocity.x -= impulse * ux / BALL_MASS;
+        velocity.z -= impulse * uz / BALL_MASS;
+        angular.x += this.ballRadius * impulse * uz / inertia;
+        angular.z -= this.ballRadius * impulse * ux / inertia;
+      }
+      angular.y *= 0.8;
+    } else {
+      velocity.y = 0;
+      const contactX = velocity.x + this.ballRadius * angular.z;
+      const contactZ = velocity.z - this.ballRadius * angular.x;
+      const contactSpeed = Math.hypot(contactX, contactZ);
+
+      if (contactSpeed > 0.05) {
+        const impulse = Math.min(
+          DRY_SURFACE_FRICTION * 0.6 * BALL_MASS * 9.81 * delta,
+          0.4 * BALL_MASS * contactSpeed,
+        );
+        const ux = contactX / contactSpeed;
+        const uz = contactZ / contactSpeed;
+        velocity.x -= impulse * ux / BALL_MASS;
+        velocity.z -= impulse * uz / BALL_MASS;
+        angular.x += this.ballRadius * impulse * uz / inertia;
+        angular.z -= this.ballRadius * impulse * ux / inertia;
+      } else {
+        const horizontalSpeed = Math.hypot(velocity.x, velocity.z);
+        if (horizontalSpeed > 0.0001) {
+          const scale = Math.max(
+            0,
+            horizontalSpeed - DRY_ROLLING_RESISTANCE * 9.81 * delta,
+          ) / horizontalSpeed;
+          velocity.x *= scale;
+          velocity.z *= scale;
+        }
+        angular.x = velocity.z / this.ballRadius;
+        angular.z = -velocity.x / this.ballRadius;
+      }
+      angular.y *= Math.exp(-delta * 2);
+    }
+
+    this.ballBody.setLinvel(velocity, true);
+    this.ballBody.setAngvel(angular, true);
   }
 
   private captureFootSocketPositions(): void {
@@ -732,6 +992,27 @@ export class FootballScene {
       this.previousLeftFootPosition.copy(this.contactTarget);
     }
   }
+
+  private onAnimationPreview = (event: Event): void => {
+    const key = (event as CustomEvent<string>).detail;
+    const states: LocomotionState[] = ['walk', 'jog', 'run', 'sprint'];
+    if (states.includes(key as LocomotionState)) {
+      this.previewLocomotion = key as LocomotionState;
+      this.previewUntil = this.elapsed + 2.6;
+      return;
+    }
+
+    const actions = [
+      'passRight', 'passLeft', 'shootRight', 'shootLeft',
+      'turnLeft', 'turnRight', 'header', 'receive',
+    ];
+    if (actions.includes(key)) {
+      this.animationController.playAction(
+        key as 'passRight' | 'passLeft' | 'shootRight' | 'shootLeft'
+          | 'turnLeft' | 'turnRight' | 'header' | 'receive',
+      );
+    }
+  };
 
   private resetPlayerAndBall(): void {
     this.playerBody.setTranslation(
@@ -755,11 +1036,20 @@ export class FootballScene {
     this.movementDirection.set(0, 0, 0);
     this.currentPlayerYaw = 0;
     this.previousPlayerYaw = 0;
-    this.pendingKickFoot = null;
+    this.pendingBallAction = null;
+    this.hasPossession = false;
+    this.pendingActionStarted = 0;
+    this.pendingActionUntil = 0;
+    this.shootRequested = false;
+    this.forcedLeftShotRequested = false;
+    this.passRequested = false;
+    this.headerRequested = false;
+    this.turnRequested = false;
+    this.previewLocomotion = null;
     this.animationController.cancelOneShot();
     this.animationController.update(0, 'idle', 1);
 
-    this.lastDribbleTouch = this.elapsed;
+    this.dribbleAnimationActive = false;
     this.movementLabel = 'IDLE';
 
     this.currentPlayerPosition.set(0, 0, 0);
@@ -840,6 +1130,8 @@ export class FootballScene {
       ballSpeed,
       distanceToBall,
       movement: this.movementLabel,
+      possession: this.hasPossession,
+      animationStatus: this.animationStatus,
     });
   }
 }
