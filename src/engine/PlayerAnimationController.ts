@@ -59,6 +59,8 @@ const MIXAMO_ALIASES: Record<string, string[]> = {
   pelvis: ['Hips', 'Pelvis'],
   hips: ['Hips', 'Pelvis'],
   spine: ['Spine'],
+  // The custom MYFC rig merges Mixamo Spine1/Spine2 into one Chest joint.
+  chest: ['Spine2', 'Spine1'],
   spine1: ['Spine1', 'Spine2'],
   spine2: ['Spine2', 'Spine3'],
   spine3: ['Spine3'],
@@ -70,6 +72,8 @@ const MIXAMO_ALIASES: Record<string, string[]> = {
   righthand: ['RightHand'],
   leftfoot: ['LeftFoot'],
   rightfoot: ['RightFoot'],
+  lefttoes: ['LeftToeBase'],
+  righttoes: ['RightToeBase'],
   lefttoebase: ['LeftToeBase'],
   righttoebase: ['RightToeBase'],
 };

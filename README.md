@@ -37,6 +37,8 @@ The game loads these committed assets from `public/assets/player/animations/`:
 
 The two strike-foot assignments are provisional until checked in the animation preview panel. The current pack contains one `Soccer Spin.fbx`, so it is exposed as a single `Turn with ball` action rather than pretending there are separate left/right clips. Use the preview panel to confirm its visible direction and contact pose on the player model.
 
+The committed `NPC_Ismail_11.glb` has a 23-joint rig and skinned mesh weights. Its torso uses a `Chest` joint where Mixamo uses `Spine2`; the retarget map translates that joint name, and maps the target toe joints to Mixamo's `ToeBase` joints.
+
 ### Locomotion without separate walk/sprint files
 
 There is no separate walk or sprint FBX in the current pack:
