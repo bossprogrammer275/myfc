@@ -572,9 +572,9 @@ export class FootballScene {
     }
     this.dribbleAnimationActive = false;
 
-    if (speed < 1.95) return 'walk';
-    if (speed < 3.05) return 'jog';
-    if (speed < 4.35) return 'run';
+    if (speed < 2.1) return 'walk';
+    if (speed < 3.7) return 'jog';
+    if (speed < 4.6) return 'run';
     return 'sprint';
   }
 
@@ -585,14 +585,27 @@ export class FootballScene {
     const nominalSpeed: Record<LocomotionState, number> = {
       idle: 1,
       walk: 1.55,
-      jog: 2.55,
-      run: 3.25,
-      sprint: 5.1,
-      dribble: 2.55,
+      jog: PLAYER_SPEED,
+      run: 4.1,
+      sprint: PLAYER_SPRINT_SPEED,
+      dribble: PLAYER_SPEED,
+    };
+    // There is no separate walk or sprint FBX. Slow the jog clip for walking,
+    // and overdrive the dedicated run clip slightly for sprinting.
+    const clipRate: Record<LocomotionState, number> = {
+      idle: 1,
+      walk: 0.68,
+      jog: 1,
+      run: 1,
+      sprint: 1.18,
+      dribble: 0.92,
     };
 
+    const actualSpeed = this.currentVelocity.length();
+    if (state && actualSpeed < 0.12) return clipRate[currentState];
+
     return THREE.MathUtils.clamp(
-      this.currentVelocity.length() / nominalSpeed[currentState],
+      (actualSpeed / nominalSpeed[currentState]) * clipRate[currentState],
       0.55,
       1.32,
     );
@@ -996,7 +1009,7 @@ export class FootballScene {
 
   private onAnimationPreview = (event: Event): void => {
     const key = (event as CustomEvent<string>).detail;
-    const states: LocomotionState[] = ['walk', 'jog', 'run', 'sprint'];
+    const states: LocomotionState[] = ['idle', 'walk', 'jog', 'run', 'sprint'];
     if (states.includes(key as LocomotionState)) {
       this.previewLocomotion = key as LocomotionState;
       this.previewUntil = this.elapsed + 2.6;
