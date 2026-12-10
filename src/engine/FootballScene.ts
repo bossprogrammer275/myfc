@@ -375,14 +375,16 @@ export class FootballScene {
       throw new Error('Player GLB is missing one or more named ball sockets.');
     }
 
-    const detachedSockets = [
-      [SOCKETS.rightFoot, this.rightFootSocket],
-      [SOCKETS.leftFoot, this.leftFootSocket],
-      [SOCKETS.head, this.headSocket],
-    ]
-      .filter((entry): entry is [string, THREE.Object3D] =>
-        !hasBoneAncestor(entry[1]),
-      )
+    const rightFootSocket = this.rightFootSocket;
+    const leftFootSocket = this.leftFootSocket;
+    const headSocket = this.headSocket;
+    const socketEntries: Array<[string, THREE.Object3D]> = [
+      [SOCKETS.rightFoot, rightFootSocket],
+      [SOCKETS.leftFoot, leftFootSocket],
+      [SOCKETS.head, headSocket],
+    ];
+    const detachedSockets = socketEntries
+      .filter(([, socket]) => !hasBoneAncestor(socket))
       .map(([name]) => name);
 
     if (detachedSockets.length > 0) {
