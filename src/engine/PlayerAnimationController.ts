@@ -416,6 +416,24 @@ export class PlayerAnimationController {
     return this.playAction('receive');
   }
 
+  getPassDuration(_foot: KickFoot): number {
+    return this.actions.get('passRight')?.[0]?.getClip().duration ?? 0;
+  }
+
+  getShootDuration(foot: KickFoot): number {
+    const key: AnimationKey = foot === 'right' ? 'shootRight' : 'shootLeft';
+    return this.actions.get(key)?.[0]?.getClip().duration ?? 0;
+  }
+
+  getHeaderDuration(): number {
+    return this.actions.get('header')?.[0]?.getClip().duration ?? 0;
+  }
+
+  getTurnDuration(direction: TurnDirection): number {
+    const key: AnimationKey = direction === 'right' ? 'turnRight' : 'turnLeft';
+    return this.actions.get(key)?.[0]?.getClip().duration ?? 0;
+  }
+
   playAction(key: AnimationKey): boolean {
     const nextActions = this.actions.get(key);
     if (!nextActions?.length) return false;
