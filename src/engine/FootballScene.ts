@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { PlayerAnimationController, type LocomotionState, type KickFoot } from './PlayerAnimationController';
 
 export type HudSnapshot = {
   status: string;
@@ -56,19 +57,37 @@ export class FootballScene {
 
   private playerVisual = new THREE.Group();
   private ballVisual = new THREE.Group();
-  private playerMixer: THREE.AnimationMixer | null = null;
-  private idleAction: THREE.AnimationAction | null = null;
-  private kickAction: THREE.AnimationAction | null = null;
+  private animationController = new PlayerAnimationController();
+  private animationStatus = 'FBX animations not loaded';
   private rightFootSocket: THREE.Object3D | null = null;
   private leftFootSocket: THREE.Object3D | null = null;
   private headSocket: THREE.Object3D | null = null;
-  private readonly gaitBones: Array<{ bone: THREE.Bone; restX: number; phase: number }> = [];
 
+  private readonly inputDirection = new THREE.Vector3();
+  private readonly desiredVelocity = new THREE.Vector3();
+  private readonly currentVelocity = new THREE.Vector3();
+  private readonly previousPlayerPosition = new THREE.Vector3();
+  private readonly currentPlayerPosition = new THREE.Vector3();
+  private readonly previousBallPosition = new THREE.Vector3();
+  private readonly currentBallPosition = new THREE.Vector3();
+  private readonly previousBallRotation = new THREE.Quaternion();
+  private readonly currentBallRotation = new THREE.Quaternion();
+  private readonly interpolatedBallRotation = new THREE.Quaternion();
+  private readonly previousRightFootPosition = new THREE.Vector3();
+  private readonly previousLeftFootPosition = new THREE.Vector3();
+  private readonly socketVelocity = new THREE.Vector3();
+  private readonly kickDirection = new THREE.Vector3();
+
+  private currentPlayerYaw = 0;
+  private previousPlayerYaw = 0;
+  private pendingKickFoot: KickFoot | null = null;
+  private pendingKickUntil = 0;
+  private kickRequested = false;
+  private leftKickRequested = false;
   private running = false;
   private disposed = false;
   private frameHandle = 0;
   private accumulator = 0;
-  private kickRequested = false;
   private resetRequested = false;
   private lastDribbleTouch = 0;
   private elapsed = 0;
@@ -131,7 +150,7 @@ export class FootballScene {
     await this.loadAssets();
     if (this.disposed) return;
 
-    this.status = 'Ready · WASD to move';
+    this.status = 'Ready · WASD to move · ' + this.animationStatus;
     this.running = true;
     this.clock.start();
     this.publishHud(true);
@@ -147,7 +166,7 @@ export class FootballScene {
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
 
-    this.playerMixer?.stopAllAction();
+    this.animationController.dispose();
     this.world?.free();
     this.renderer.dispose();
   }
@@ -246,6 +265,20 @@ export class FootballScene {
         .setRestitution(0.28),
       this.ballBody,
     );
+
+    const playerPosition = this.playerBody.translation();
+    this.currentPlayerPosition.set(
+      playerPosition.x,
+      playerPosition.y - PLAYER_BODY_CENTER,
+      playerPosition.z,
+    );
+    this.previousPlayerPosition.copy(this.currentPlayerPosition);
+
+    const ballPosition = this.ballBody.translation();
+    this.currentBallPosition.set(ballPosition.x, ballPosition.y, ballPosition.z);
+    this.previousBallPosition.copy(this.currentBallPosition);
+    this.currentBallRotation.identity();
+    this.previousBallRotation.identity();
   }
 
   private async loadAssets(): Promise<void> {
@@ -258,23 +291,14 @@ export class FootballScene {
     this.playerVisual.add(playerGltf.scene);
     this.scene.add(this.playerVisual);
 
-    this.playerMixer = new THREE.AnimationMixer(playerGltf.scene);
-    const idleClip = playerGltf.animations.find((clip) => clip.name === 'Idle');
-    const kickClip = playerGltf.animations.find((clip) => clip.name === 'Kick_R');
-
-    if (idleClip) {
-      this.idleAction = this.playerMixer.clipAction(idleClip);
-      this.idleAction.play();
-    }
-
-    if (kickClip) {
-      this.kickAction = this.playerMixer.clipAction(kickClip);
-      this.kickAction.setLoop(THREE.LoopOnce, 1);
-      this.kickAction.clampWhenFinished = false;
-      this.playerMixer.addEventListener('finished', () => {
-        this.kickAction?.fadeOut(0.1);
-        this.idleAction?.reset().fadeIn(0.14).play();
-      });
+    const missingAnimations = await this.animationController.load(playerGltf.scene);
+    this.animationStatus =
+      this.animationController.loadedAnimationCount +
+      '/' +
+      this.animationController.totalAnimationCount +
+      ' FBX clips loaded';
+    if (missingAnimations.length > 0) {
+      console.warn('[MYFC] Add missing FBX files to public/assets/animations:', missingAnimations);
     }
 
     this.rightFootSocket = playerGltf.scene.getObjectByName(SOCKETS.rightFoot) ?? null;
@@ -284,8 +308,6 @@ export class FootballScene {
     if (!this.rightFootSocket || !this.leftFootSocket || !this.headSocket) {
       throw new Error('Player GLB is missing one or more named ball sockets.');
     }
-
-    this.captureGaitBones(playerGltf.scene);
 
     this.ballVisual = new THREE.Group();
     const ballBounds = new THREE.Box3().setFromObject(ballGltf.scene);
@@ -307,35 +329,18 @@ export class FootballScene {
     this.ballVisual.add(ballGltf.scene);
     this.scene.add(this.ballVisual);
 
-    this.syncVisuals();
-  }
-
-  private captureGaitBones(model: THREE.Object3D): void {
-    const names = [
-      { name: 'LeftUpperLeg', phase: 0 },
-      { name: 'RightUpperLeg', phase: Math.PI },
-      { name: 'LeftLowerLeg', phase: Math.PI / 2 },
-      { name: 'RightLowerLeg', phase: -Math.PI / 2 },
-    ];
-
-    for (const item of names) {
-      const bone = model.getObjectByName(item.name) as THREE.Bone | undefined;
-      if (bone) {
-        this.gaitBones.push({
-          bone,
-          restX: bone.rotation.x,
-          phase: item.phase,
-        });
-      }
-    }
+    this.syncVisuals(1);
+    this.getSocketContactTarget(this.rightFootSocket, this.previousRightFootPosition);
+    this.getSocketContactTarget(this.leftFootSocket, this.previousLeftFootPosition);
   }
 
   private onKeyDown = (event: KeyboardEvent): void => {
     const key = event.key.toLowerCase();
-    if (key === ' ' || key.startsWith('arrow')) event.preventDefault();
+    if (key === ' ' || key === 'alt' || key.startsWith('arrow')) event.preventDefault();
     this.keys.add(key);
 
     if (key === ' ' && !event.repeat) this.kickRequested = true;
+    if (key === 'e' && !event.repeat) this.leftKickRequested = true;
     if (key === 'r' && !event.repeat) this.resetRequested = true;
   };
 
@@ -367,9 +372,13 @@ export class FootballScene {
       this.accumulator -= FIXED_STEP;
     }
 
-    this.playerMixer?.update(frameDelta);
-    this.updateTemporaryGait();
-    this.syncVisuals();
+    this.animationController.update(
+      frameDelta,
+      this.resolveLocomotionState(),
+      this.getAnimationPlaybackRate(),
+    );
+
+    this.syncVisuals(this.accumulator / FIXED_STEP);
     this.updateCamera(frameDelta);
     this.renderer.render(this.scene, this.camera);
     this.publishHud();
@@ -388,19 +397,44 @@ export class FootballScene {
     const z = (this.keys.has('w') || this.keys.has('arrowup') ? 1 : 0)
       - (this.keys.has('s') || this.keys.has('arrowdown') ? 1 : 0);
 
-    this.movementDirection.set(x, 0, z);
-    const moving = this.movementDirection.lengthSq() > 0;
-    if (moving) this.movementDirection.normalize();
+    this.inputDirection.set(x, 0, z);
+    const hasInput = this.inputDirection.lengthSq() > 0;
+    if (hasInput) this.inputDirection.normalize();
 
-    const sprinting = moving && this.keys.has('shift');
-    const speed = sprinting ? PLAYER_SPRINT_SPEED : PLAYER_SPEED;
-    this.movementLabel = moving ? (sprinting ? 'Sprint' : 'Run test') : 'Idle';
+    const walking = this.keys.has('alt');
+    const sprinting = !walking && hasInput && this.keys.has('shift');
+    const targetSpeed = walking ? 1.55 : sprinting ? PLAYER_SPRINT_SPEED : PLAYER_SPEED;
+
+    this.desiredVelocity.copy(this.inputDirection).multiplyScalar(
+      hasInput ? targetSpeed : 0,
+    );
+
+    // Accelerate and brake instead of snapping to full speed on key-down/up.
+    const acceleration = hasInput ? 10.5 : 14;
+    this.approachVector(this.currentVelocity, this.desiredVelocity, acceleration * delta);
+
+    const speed = this.currentVelocity.length();
+    if (speed > 0.05) {
+      this.movementDirection.copy(this.currentVelocity).multiplyScalar(1 / speed);
+    } else {
+      this.movementDirection.set(0, 0, 0);
+    }
+
+    const facingDirection = hasInput ? this.inputDirection : this.movementDirection;
+    if (facingDirection.lengthSq() > 0.0001) {
+      const targetYaw = Math.atan2(facingDirection.x, facingDirection.z);
+      const angleDelta = Math.atan2(
+        Math.sin(targetYaw - this.currentPlayerYaw),
+        Math.cos(targetYaw - this.currentPlayerYaw),
+      );
+      this.currentPlayerYaw += angleDelta * (1 - Math.exp(-delta * 12));
+    }
 
     const current = this.playerBody.translation();
     const desired = {
-      x: this.movementDirection.x * speed * delta,
+      x: this.currentVelocity.x * delta,
       y: 0,
-      z: this.movementDirection.z * speed * delta,
+      z: this.currentVelocity.z * delta,
     };
 
     this.characterController.computeColliderMovement(this.playerCollider, desired);
@@ -411,43 +445,108 @@ export class FootballScene {
       z: current.z + corrected.z,
     });
 
-    if (moving && !this.kickAction?.isRunning()) {
-      this.playerVisual.rotation.y = Math.atan2(
-        this.movementDirection.x,
-        this.movementDirection.z,
-      );
-    }
+    // Preserve the last and current physics transforms for render interpolation.
+    this.previousPlayerPosition.copy(this.currentPlayerPosition);
+    this.previousBallPosition.copy(this.currentBallPosition);
+    this.previousBallRotation.copy(this.currentBallRotation);
+    this.previousPlayerYaw = this.currentPlayerYaw;
 
     this.world.step();
     this.elapsed += delta;
 
+    const playerPosition = this.playerBody.translation();
+    this.currentPlayerPosition.set(
+      playerPosition.x,
+      playerPosition.y - PLAYER_BODY_CENTER,
+      playerPosition.z,
+    );
+
+    const ballPosition = this.ballBody.translation();
+    this.currentBallPosition.set(ballPosition.x, ballPosition.y, ballPosition.z);
+    const ballRotation = this.ballBody.rotation();
+    this.currentBallRotation.set(
+      ballRotation.x,
+      ballRotation.y,
+      ballRotation.z,
+      ballRotation.w,
+    );
+
     if (this.kickRequested) {
       this.kickRequested = false;
-      this.kickBallFromRightFoot();
+      this.requestKick('right');
+    }
+    if (this.leftKickRequested) {
+      this.leftKickRequested = false;
+      this.requestKick('left');
     }
 
-    if (moving && !this.kickAction?.isRunning()) {
+    this.playerVisual.rotation.y = this.currentPlayerYaw;
+    this.playerVisual.updateMatrixWorld(true);
+
+    if (this.pendingKickFoot) {
+      this.processPendingKick(delta);
+    } else if (speed > 0.45) {
       this.tryDribbleTouch(delta);
     }
+
+    this.captureFootSocketPositions();
+    this.movementLabel = this.resolveLocomotionState().toUpperCase();
+    if (this.movementLabel === 'DRIBBLE') this.movementLabel = 'Dribble';
+  };
+
+  private approachVector(
+    current: THREE.Vector3,
+    target: THREE.Vector3,
+    maxDelta: number,
+  ): void {
+    this.temporaryVector.copy(target).sub(current);
+    const distance = this.temporaryVector.length();
+
+    if (distance <= maxDelta || distance === 0) {
+      current.copy(target);
+      return;
+    }
+
+    current.addScaledVector(this.temporaryVector, maxDelta / distance);
   }
 
-  private updateTemporaryGait(): void {
-    const moving = this.movementDirection.lengthSq() > 0;
-    const kicking = this.kickAction?.isRunning() ?? false;
-    const amount = moving && !kicking ? 0.52 : 0;
-    const frequency = this.keys.has('shift') ? 11.5 : 9;
+  private resolveLocomotionState(): LocomotionState {
+    const speed = this.currentVelocity.length();
+    if (speed < 0.12) return 'idle';
+    if (this.keys.has('alt')) return 'walk';
 
-    for (const item of this.gaitBones) {
-      const swing = Math.sin(this.elapsed * frequency + item.phase) * amount;
-      const kneeBend = item.bone.name.includes('LowerLeg')
-        ? Math.max(0, swing) * 0.85
-        : swing;
-      item.bone.rotation.x = item.restX + kneeBend;
-    }
+    const playerPosition = this.currentPlayerPosition;
+    const ballPosition = this.currentBallPosition;
+    const distanceToBall = Math.hypot(
+      playerPosition.x - ballPosition.x,
+      playerPosition.z - ballPosition.z,
+    );
 
-    if (this.playerVisual.children[0]) {
-      this.playerVisual.children[0].updateWorldMatrix(true, true);
-    }
+    if (distanceToBall < 1.3 && speed > 0.7) return 'dribble';
+    if (speed < 2.15) return 'walk';
+    if (speed < 2.95) return 'jog';
+    if (speed < 4.25) return 'run';
+    return 'sprint';
+  }
+
+  private getAnimationPlaybackRate(): number {
+    const state = this.resolveLocomotionState();
+    if (state === 'idle') return 1;
+
+    const nominalSpeed: Record<LocomotionState, number> = {
+      idle: 1,
+      walk: 1.55,
+      jog: 2.55,
+      run: 3.2,
+      sprint: PLAYER_SPRINT_SPEED,
+      dribble: 2.9,
+    };
+
+    return THREE.MathUtils.clamp(
+      this.currentVelocity.length() / nominalSpeed[state],
+      0.82,
+      1.18,
+    );
   }
 
   private getSocketContactTarget(
@@ -456,81 +555,132 @@ export class FootballScene {
   ): boolean {
     if (!socket) return false;
 
+    this.playerVisual.updateMatrixWorld(true);
     socket.updateWorldMatrix(true, false);
     socket.getWorldPosition(target);
-
-    const facing = this.forward.set(0, 0, 1).applyAxisAngle(
-      this.up,
-      this.playerVisual.rotation.y,
-    );
-    target.addScaledVector(facing, this.ballRadius);
     return true;
   }
 
-  private kickBallFromRightFoot(): void {
-    const playerPosition = this.playerBody.translation();
+  private requestKick(foot: KickFoot): void {
+    this.animationController.playKick(foot);
+    this.pendingKickFoot = foot;
+    this.pendingKickUntil = this.elapsed + 1.15;
+  }
+
+  private processPendingKick(delta: number): void {
+    const foot = this.pendingKickFoot;
+    if (!foot) return;
+
+    if (this.elapsed > this.pendingKickUntil) {
+      this.pendingKickFoot = null;
+      return;
+    }
+
+    const socket = foot === 'right' ? this.rightFootSocket : this.leftFootSocket;
+    if (!this.getSocketContactTarget(socket, this.contactTarget)) {
+      this.pendingKickFoot = null;
+      return;
+    }
+
     const ballPosition = this.ballBody.translation();
     this.ballWorld.set(ballPosition.x, ballPosition.y, ballPosition.z);
 
-    if (this.getSocketContactTarget(this.rightFootSocket, this.contactTarget)) {
-      const contactDistance = this.contactTarget.distanceTo(this.ballWorld);
+    // The named socket is the foot contact point. Account for the ball radius
+    // and a small shoe/contact margin, rather than using a broad player-radius test.
+    const contactDistance = this.contactTarget.distanceTo(this.ballWorld);
+    if (contactDistance > this.ballRadius + 0.22) return;
 
-      if (contactDistance <= 1.05) {
-        const facing = this.forward.set(0, 0, 1).applyAxisAngle(
-          this.up,
-          this.playerVisual.rotation.y,
-        );
-        this.ballBody.applyImpulse({
-          x: facing.x * 4.5,
-          y: 0.95,
-          z: facing.z * 4.5,
-        }, true);
-      }
-    }
+    const previousFootPosition = foot === 'right'
+      ? this.previousRightFootPosition
+      : this.previousLeftFootPosition;
 
-    if (this.kickAction && this.playerMixer) {
-      this.kickAction.reset();
-      this.kickAction.fadeIn(0.08).play();
-      this.idleAction?.fadeOut(0.08);
-    }
+    this.socketVelocity
+      .copy(this.contactTarget)
+      .sub(previousFootPosition)
+      .multiplyScalar(1 / Math.max(delta, 0.001));
 
-    this.playerVisual.position.set(
-      playerPosition.x,
-      playerPosition.y - PLAYER_BODY_CENTER,
-      playerPosition.z,
+    const facing = this.forward.set(0, 0, 1).applyAxisAngle(
+      this.up,
+      this.currentPlayerYaw,
     );
+
+    this.kickDirection
+      .set(this.socketVelocity.x, 0, this.socketVelocity.z)
+      .multiplyScalar(0.58)
+      .addScaledVector(this.currentVelocity, 0.17)
+      .addScaledVector(facing, 0.25);
+
+    if (this.kickDirection.lengthSq() < 0.04) {
+      this.kickDirection.copy(facing);
+    }
+    this.kickDirection.normalize();
+
+    const power = THREE.MathUtils.clamp(
+      4.8 + this.socketVelocity.length() * 0.18,
+      4.5,
+      7,
+    );
+    const lift = THREE.MathUtils.clamp(
+      0.35 + Math.max(0, this.socketVelocity.y) * 0.08,
+      0.35,
+      1.05,
+    );
+
+    this.ballBody.applyImpulse({
+      x: this.kickDirection.x * power,
+      y: lift,
+      z: this.kickDirection.z * power,
+    }, true);
+
+    this.pendingKickFoot = null;
+    this.lastDribbleTouch = this.elapsed;
   }
 
   private tryDribbleTouch(_delta: number): void {
-    if (this.elapsed - this.lastDribbleTouch < 0.24) return;
+    if (this.elapsed - this.lastDribbleTouch < 0.18) return;
 
     const ballPosition = this.ballBody.translation();
     this.ballWorld.set(ballPosition.x, ballPosition.y, ballPosition.z);
 
-    const rightDistance = this.getSocketContactTarget(
+    const hasRight = this.getSocketContactTarget(
       this.rightFootSocket,
       this.contactTarget,
-    ) ? this.contactTarget.distanceTo(this.ballWorld) : Number.POSITIVE_INFINITY;
+    );
+    const rightDistance = hasRight
+      ? this.contactTarget.distanceTo(this.ballWorld)
+      : Number.POSITIVE_INFINITY;
 
-    const leftDistance = this.getSocketContactTarget(
+    const hasLeft = this.getSocketContactTarget(
       this.leftFootSocket,
       this.socketWorld,
-    ) ? this.socketWorld.distanceTo(this.ballWorld) : Number.POSITIVE_INFINITY;
+    );
+    const leftDistance = hasLeft
+      ? this.socketWorld.distanceTo(this.ballWorld)
+      : Number.POSITIVE_INFINITY;
 
     const closestDistance = Math.min(rightDistance, leftDistance);
-    if (closestDistance > 0.34) return;
+    if (closestDistance > this.ballRadius + 0.22) return;
 
-    const direction = this.movementDirection.lengthSq() > 0
+    const direction = this.currentVelocity.lengthSq() > 0.05
       ? this.movementDirection
-      : this.temporaryVector.set(0, 0, 1).applyAxisAngle(this.up, this.playerVisual.rotation.y);
+      : this.forward.set(0, 0, 1).applyAxisAngle(this.up, this.currentPlayerYaw);
 
     this.ballBody.applyImpulse({
-      x: direction.x * 0.48,
-      y: 0.025,
-      z: direction.z * 0.48,
+      x: direction.x * 0.34,
+      y: 0.018,
+      z: direction.z * 0.34,
     }, true);
 
     this.lastDribbleTouch = this.elapsed;
+  }
+
+  private captureFootSocketPositions(): void {
+    if (this.getSocketContactTarget(this.rightFootSocket, this.contactTarget)) {
+      this.previousRightFootPosition.copy(this.contactTarget);
+    }
+    if (this.getSocketContactTarget(this.leftFootSocket, this.contactTarget)) {
+      this.previousLeftFootPosition.copy(this.contactTarget);
+    }
   }
 
   private resetPlayerAndBall(): void {
@@ -548,39 +698,69 @@ export class FootballScene {
     );
     this.ballBody.setLinvel({ x: 0, y: 0, z: 0 }, true);
     this.ballBody.setAngvel({ x: 0, y: 0, z: 0 }, true);
-    this.playerVisual.rotation.set(0, 0, 0);
-    this.kickAction?.stop();
-    this.idleAction?.reset().fadeIn(0.12).play();
+    this.ballBody.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
+
+    this.currentVelocity.set(0, 0, 0);
+    this.desiredVelocity.set(0, 0, 0);
+    this.movementDirection.set(0, 0, 0);
+    this.currentPlayerYaw = 0;
+    this.previousPlayerYaw = 0;
+    this.pendingKickFoot = null;
+    this.animationController.cancelOneShot();
+    this.animationController.update(0, 'idle', 1);
+
     this.lastDribbleTouch = this.elapsed;
-    this.movementLabel = 'Idle';
+    this.movementLabel = 'IDLE';
+
+    this.currentPlayerPosition.set(0, 0, 0);
+    this.previousPlayerPosition.copy(this.currentPlayerPosition);
+    this.currentBallPosition.set(0, this.ballRadius + 0.015, 0.72);
+    this.previousBallPosition.copy(this.currentBallPosition);
+    this.currentBallRotation.identity();
+    this.previousBallRotation.identity();
   }
 
-  private syncVisuals(): void {
-    const playerPosition = this.playerBody.translation();
-    this.playerVisual.position.set(
-      playerPosition.x,
-      playerPosition.y - PLAYER_BODY_CENTER,
-      playerPosition.z,
+  private syncVisuals(alpha = 1): void {
+    const interpolation = THREE.MathUtils.clamp(alpha, 0, 1);
+
+    this.playerVisual.position.lerpVectors(
+      this.previousPlayerPosition,
+      this.currentPlayerPosition,
+      interpolation,
     );
 
-    const ballPosition = this.ballBody.translation();
-    this.ballVisual.position.set(
-      ballPosition.x,
-      ballPosition.y,
-      ballPosition.z,
+    const yawDelta = Math.atan2(
+      Math.sin(this.currentPlayerYaw - this.previousPlayerYaw),
+      Math.cos(this.currentPlayerYaw - this.previousPlayerYaw),
     );
+    this.playerVisual.rotation.set(
+      0,
+      this.previousPlayerYaw + yawDelta * interpolation,
+      0,
+    );
+
+    this.ballVisual.position.lerpVectors(
+      this.previousBallPosition,
+      this.currentBallPosition,
+      interpolation,
+    );
+    this.interpolatedBallRotation
+      .copy(this.previousBallRotation)
+      .slerp(this.currentBallRotation, interpolation);
+    this.ballVisual.quaternion.copy(this.interpolatedBallRotation);
+    this.playerVisual.updateMatrixWorld(true);
   }
 
   private updateCamera(delta: number): void {
-    const playerPosition = this.playerBody.translation();
+    const playerPosition = this.playerVisual.position;
     this.cameraTarget.set(
       playerPosition.x + Math.sin(this.playerVisual.rotation.y) * 0.5,
-      playerPosition.y + 0.35,
+      playerPosition.y + PLAYER_BODY_CENTER + 0.35,
       playerPosition.z + Math.cos(this.playerVisual.rotation.y) * 0.5,
     );
     this.cameraDesired.set(
       playerPosition.x - Math.sin(this.playerVisual.rotation.y) * 6.3,
-      playerPosition.y + 3.0,
+      playerPosition.y + PLAYER_BODY_CENTER + 3.0,
       playerPosition.z - Math.cos(this.playerVisual.rotation.y) * 6.3,
     );
 
@@ -594,8 +774,7 @@ export class FootballScene {
     if (!force && now - this.lastHudTime < 120) return;
     this.lastHudTime = now;
 
-    const playerVelocity = this.movementDirection.length()
-      * (this.keys.has('shift') ? PLAYER_SPRINT_SPEED : PLAYER_SPEED);
+    const playerVelocity = this.currentVelocity.length();
     const ballVelocity = this.ballBody.linvel();
     const ballSpeed = Math.hypot(ballVelocity.x, ballVelocity.y, ballVelocity.z);
     const playerPosition = this.playerBody.translation();
