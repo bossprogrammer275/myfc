@@ -36,6 +36,12 @@ function previewAnimation(key: string): void {
   );
 }
 
+function changeSurface(surface: 'dry' | 'wet' | 'longGrass'): void {
+  window.dispatchEvent(
+    new CustomEvent('myfc:surface-change', { detail: surface }),
+  );
+}
+
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [hud, setHud] = useState<HudSnapshot>(EMPTY_HUD);
@@ -140,6 +146,12 @@ export default function App() {
               {label}
             </button>
           ))}
+        </div>
+        <span className="preview-caption">BALL SURFACE PHYSICS</span>
+        <div className="animation-buttons surface-buttons">
+          <button type="button" onClick={() => changeSurface('dry')}>Dry</button>
+          <button type="button" onClick={() => changeSurface('wet')}>Wet</button>
+          <button type="button" onClick={() => changeSurface('longGrass')}>Long grass</button>
         </div>
       </aside>
 
