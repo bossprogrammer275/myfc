@@ -291,6 +291,9 @@ export class FootballScene {
       this.animationController.totalAnimationCount +
       ' FBX clips loaded';
     if (missingAnimations.length > 0) {
+      this.animationStatus += ' · missing ' + missingAnimations
+        .map((name) => name.replace(/\.fbx$/i, ''))
+        .join(', ');
       console.warn('[MYFC] Missing or rejected FBX animations in public/assets/player/animations:', missingAnimations);
     }
     if (this.disposed) return;
@@ -1056,6 +1059,8 @@ export class FootballScene {
     if (states.includes(key as LocomotionState)) {
       this.previewLocomotion = key as LocomotionState;
       this.previewUntil = this.elapsed + 2.6;
+      this.status = 'Animation preview · ' + key;
+      if (this.running) this.publishHud(true);
       return;
     }
 
@@ -1064,10 +1069,14 @@ export class FootballScene {
       'turnLeft', 'turnRight', 'header', 'receive',
     ];
     if (actions.includes(key)) {
-      this.animationController.playAction(
+      const loaded = this.animationController.playAction(
         key as 'passRight' | 'passLeft' | 'shootRight' | 'shootLeft'
           | 'turnLeft' | 'turnRight' | 'header' | 'receive',
       );
+      this.status = loaded
+        ? 'Animation preview · ' + key
+        : 'Animation clip unavailable · ' + key;
+      if (this.running) this.publishHud(true);
     }
   };
 
