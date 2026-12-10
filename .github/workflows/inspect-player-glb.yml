@@ -26,6 +26,10 @@ jobs:
               for name in names:
                   info = z.getinfo(name)
                   print(f"{name} | {info.file_size} bytes")
+              sockets_path = "NPC_Ismail_11/physics_and_sockets.json"
+              if sockets_path in names:
+                  print("=== PHYSICS AND SOCKETS JSON ===")
+                  print(z.read(sockets_path).decode("utf-8"))
               glbs = [n for n in names if n.lower().endswith(".glb")]
               if not glbs:
                   print("NO_GLB_FOUND_IN_ARCHIVE")
