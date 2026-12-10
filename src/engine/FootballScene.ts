@@ -431,7 +431,7 @@ export class FootballScene {
 
     this.animationStatus = this.animationController.loadedAnimationCount +
       '/' + this.animationController.totalAnimationCount +
-      ' locomotion clips ready · action assets warming';
+      ' idle/jog ready · run and action clips warming';
     this.publishHud(true);
 
     try {
