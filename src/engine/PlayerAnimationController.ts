@@ -11,13 +11,10 @@ export type LocomotionState =
   | 'dribble';
 
 export type KickFoot = 'right' | 'left';
-export type TurnDirection = 'left' | 'right';
-
 export type PlayerAction =
   | 'receive'
   | 'header'
-  | 'turnLeft'
-  | 'turnRight'
+  | 'turnWithBall'
   | 'passRight'
   | 'passLeft'
   | 'shootRight'
@@ -39,8 +36,7 @@ const ANIMATION_ASSETS: AnimationAsset[] = [
   { key: 'run', file: 'Jog Forward (1).fbx', loop: true },
   { key: 'receive', file: 'Receive.fbx', loop: false },
   { key: 'header', file: 'Header.fbx', loop: false },
-  { key: 'turnLeft', file: 'Soccer Spin.fbx', loop: false },
-  { key: 'turnRight', file: 'Soccer Spin (1).fbx', loop: false },
+  { key: 'turnWithBall', file: 'Soccer Spin.fbx', loop: false },
   { key: 'passRight', file: 'Soccer Pass.fbx', loop: false },
   { key: 'passLeft', file: 'Soccer Pass (1).fbx', loop: false },
   { key: 'shootRight', file: 'Strike Foward Jog.fbx', loop: false },
@@ -443,8 +439,8 @@ export class PlayerAnimationController {
     return this.playAction('receive');
   }
 
-  playTurn(direction: TurnDirection): boolean {
-    return this.playAction(direction === 'left' ? 'turnLeft' : 'turnRight');
+  playTurn(): boolean {
+    return this.playAction('turnWithBall');
   }
 
   playKick(foot: KickFoot): boolean {
