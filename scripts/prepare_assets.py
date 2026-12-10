@@ -11,7 +11,7 @@ BALL_SOURCE = ROOT / "soccer_ball_low-poly_pbr.glb"
 PLAYER_TARGET = ROOT / "public" / "assets" / "player" / "NPC_Ismail_11.glb"
 SOCKETS_TARGET = ROOT / "public" / "assets" / "player" / "physics_and_sockets.json"
 BALL_TARGET = ROOT / "public" / "assets" / "ball" / "soccer_ball_low-poly_pbr.glb"
-ANIMATION_TARGET = ROOT / "public" / "assets" / "animations"
+ANIMATION_TARGET = ROOT / "public" / "assets" / "player" / "animations"
 
 
 def read_archive_member(archive: zipfile.ZipFile, suffix: str) -> bytes:
