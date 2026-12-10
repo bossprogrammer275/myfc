@@ -30,8 +30,13 @@ const FIXED_STEP = 1 / 240;
 const BALL_RADIUS = DEFAULT_BALL_RADIUS;
 const BALL_MASS = 0.43;
 const AIR_DENSITY = 1.2;
-const DRY_ROLLING_RESISTANCE = 0.075;
-const DRY_SURFACE_FRICTION = 0.55;
+export type BallSurface = 'dry' | 'wet' | 'longGrass';
+
+const BALL_SURFACES: Record<BallSurface, { rollingResistance: number; friction: number; restitutionOffset: number }> = {
+  dry: { rollingResistance: 0.075, friction: 0.55, restitutionOffset: 0 },
+  wet: { rollingResistance: 0.045, friction: 0.3, restitutionOffset: -0.06 },
+  longGrass: { rollingResistance: 0.16, friction: 0.65, restitutionOffset: -0.1 },
+};
 let BALL_CROSS_SECTION = Math.PI * BALL_RADIUS * BALL_RADIUS;
 type PlayerPhysicsMetadata = { units: string; up: string; forward: string; ball_radius: number; sockets: Record<string, { parent_bone: string; world_position: number[] }> };
 const PLAYER_BODY_CENTER = 0.9;
@@ -74,6 +79,7 @@ export class FootballScene {
   private ballVisual = new THREE.Group();
   private animationController = new PlayerAnimationController();
   private animationStatus = 'FBX animations not loaded';
+  private ballSurface: BallSurface = 'dry';
   private rightFootSocket: THREE.Object3D | null = null;
   private leftFootSocket: THREE.Object3D | null = null;
   private headSocket: THREE.Object3D | null = null;
@@ -148,6 +154,7 @@ export class FootballScene {
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
     window.addEventListener('myfc:animation-preview', this.onAnimationPreview as EventListener);
+    window.addEventListener('myfc:surface-change', this.onSurfaceChange as EventListener);
   }
 
   async start(): Promise<void> {
@@ -196,6 +203,7 @@ export class FootballScene {
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
     window.removeEventListener('myfc:animation-preview', this.onAnimationPreview as EventListener);
+    window.removeEventListener('myfc:surface-change', this.onSurfaceChange as EventListener);
 
     this.animationController.dispose();
     this.world?.free();
@@ -935,8 +943,9 @@ export class FootballScene {
 
     if (velocity.y < -0.5) {
       const normalSpeed = -velocity.y;
+      const surface = BALL_SURFACES[this.ballSurface];
       const restitution = THREE.MathUtils.clamp(
-        0.8 - 0.022 * normalSpeed,
+        0.8 - 0.022 * normalSpeed + surface.restitutionOffset,
         0.4,
         0.8,
       );
@@ -947,7 +956,7 @@ export class FootballScene {
       const contactSpeed = Math.hypot(contactX, contactZ);
       if (contactSpeed > 0.0001) {
         const impulse = Math.min(
-          DRY_SURFACE_FRICTION * BALL_MASS * (1 + restitution) * normalSpeed,
+          surface.friction * BALL_MASS * (1 + restitution) * normalSpeed,
           0.4 * BALL_MASS * contactSpeed,
         );
         const ux = contactX / contactSpeed;
@@ -966,7 +975,7 @@ export class FootballScene {
 
       if (contactSpeed > 0.05) {
         const impulse = Math.min(
-          DRY_SURFACE_FRICTION * 0.6 * BALL_MASS * 9.81 * delta,
+          surface.friction * 0.6 * BALL_MASS * 9.81 * delta,
           0.4 * BALL_MASS * contactSpeed,
         );
         const ux = contactX / contactSpeed;
@@ -980,7 +989,7 @@ export class FootballScene {
         if (horizontalSpeed > 0.0001) {
           const scale = Math.max(
             0,
-            horizontalSpeed - DRY_ROLLING_RESISTANCE * 9.81 * delta,
+            horizontalSpeed - BALL_SURFACES[this.ballSurface].rollingResistance * 9.81 * delta,
           ) / horizontalSpeed;
           velocity.x *= scale;
           velocity.z *= scale;
@@ -1006,6 +1015,15 @@ export class FootballScene {
       this.previousHeadSocketPosition.copy(this.contactTarget);
     }
   }
+
+  private onSurfaceChange = (event: Event): void => {
+    const value = (event as CustomEvent<string>).detail;
+    if (value === 'dry' || value === 'wet' || value === 'longGrass') {
+      this.ballSurface = value;
+      this.status = 'Ready · ' + value + ' turf · ' + this.animationStatus;
+      this.publishHud(true);
+    }
+  };
 
   private onAnimationPreview = (event: Event): void => {
     const key = (event as CustomEvent<string>).detail;
