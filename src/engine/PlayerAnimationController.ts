@@ -87,6 +87,19 @@ const FADE_SECONDS = 0.2;
 const ACTION_FADE_SECONDS = 0.1;
 const MAX_PLAYBACK_RATE = 1.3;
 
+function waitForBrowserIdle(): Promise<void> {
+  return new Promise((resolve) => {
+    const idleWindow = window as unknown as {
+      requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+    };
+    if (idleWindow.requestIdleCallback) {
+      idleWindow.requestIdleCallback(resolve, { timeout: 1200 });
+    } else {
+      window.setTimeout(resolve, 32);
+    }
+  });
+}
+
 function normalizeBoneName(name: string): string {
   return name
     .replace(/^mixamorig[:_]?/i, '')
@@ -184,6 +197,8 @@ export class PlayerAnimationController {
   private playbackRate = 1;
   private requestedPlaybackRate = 1;
   private loadedCount = 0;
+  private targetSkins: THREE.SkinnedMesh[] = [];
+  private playerRoot: THREE.Object3D | null = null;
   private disposed = false;
 
   get isOneShotPlaying(): boolean {
@@ -206,22 +221,34 @@ export class PlayerAnimationController {
     return [...this.clips.keys()];
   }
 
-  async load(playerRoot: THREE.Object3D): Promise<string[]> {
+  async load(
+    playerRoot: THREE.Object3D,
+    assetsToLoad: AnimationAsset[] = ANIMATION_ASSETS.filter((asset) => asset.loop),
+    yieldBetweenAssets = false,
+  ): Promise<string[]> {
     if (this.disposed) return [];
 
-    const targetSkins = collectTargetSkins(playerRoot);
-    if (targetSkins.length === 0) {
-      throw new Error('Player GLB has no skinned mesh to receive FBX animations.');
+    if (this.targetSkins.length === 0) {
+      const targetSkins = collectTargetSkins(playerRoot);
+      if (targetSkins.length === 0) {
+        throw new Error('Player GLB has no skinned mesh to receive FBX animations.');
+      }
+
+      this.playerRoot = playerRoot;
+      this.targetSkins = targetSkins;
+      // A single mixer per unique skeleton avoids duplicate animation work.
+      this.mixers.push(...targetSkins.map((skin) => new THREE.AnimationMixer(skin)));
     }
 
-    // A single mixer per unique skeleton avoids duplicate animation work.
-    this.mixers.push(...targetSkins.map((skin) => new THREE.AnimationMixer(skin)));
-
+    const targetSkins = this.targetSkins;
     const missing: string[] = [];
 
-    // Load one FBX at a time to keep temporary source rigs out of memory.
-    for (const asset of ANIMATION_ASSETS) {
+    // Heavy action clips are fetched by a worker first, then parsed one-at-a-time
+    // when the browser has idle time. This keeps the first playable frame early.
+    for (const asset of assetsToLoad) {
       if (this.disposed) break;
+      if (this.clips.has(asset.key)) continue;
+      if (yieldBetweenAssets) await waitForBrowserIdle();
 
       let source: THREE.Group | null = null;
 
@@ -319,6 +346,7 @@ export class PlayerAnimationController {
     }
 
     for (const [key, clipsForTarget] of this.clips) {
+      if (this.actions.has(key)) continue;
       const actionsForKey = clipsForTarget.map((clip, index) => {
         const action = this.mixers[index].clipAction(clip);
         action.enabled = true;
@@ -329,8 +357,22 @@ export class PlayerAnimationController {
       this.actions.set(key, actionsForKey);
     }
 
-    this.transitionLocomotion('idle');
+    if (this.activeLocomotionActions.length === 0) {
+      this.transitionLocomotion('idle');
+    }
     return missing;
+  }
+
+  getPendingAssetUrls(): string[] {
+    return ANIMATION_ASSETS
+      .filter((asset) => !this.clips.has(asset.key))
+      .map((asset) => ANIMATION_DIRECTORY + asset.file);
+  }
+
+  async loadRemaining(): Promise<string[]> {
+    if (!this.playerRoot || this.disposed) return [];
+    const actionAssets = ANIMATION_ASSETS.filter((asset) => !asset.loop);
+    return this.load(this.playerRoot, actionAssets, true);
   }
 
   update(

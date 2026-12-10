@@ -14,3 +14,17 @@ createRoot(rootElement).render(
     <App />
   </StrictMode>,
 );
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  const registerOfflineCache = () => {
+    void navigator.serviceWorker.register('/sw.js', { scope: '/' })
+      .catch((error: unknown) => console.warn('[MYFC] Service worker registration failed:', error));
+    void navigator.storage?.persist?.().catch(() => false);
+  };
+
+  if (document.readyState === 'complete') {
+    registerOfflineCache();
+  } else {
+    window.addEventListener('load', registerOfflineCache, { once: true });
+  }
+}

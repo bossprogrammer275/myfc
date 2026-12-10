@@ -43,8 +43,18 @@ const PLAYER_BODY_CENTER = 0.9;
 const PLAYER_SPEED = 3.2;
 const PLAYER_SPRINT_SPEED = 5.1;
 
+type GameRenderer = {
+  setPixelRatio(value: number): void;
+  outputColorSpace: THREE.ColorSpace;
+  shadowMap: { enabled: boolean };
+  setSize(width: number, height: number, updateStyle?: boolean): void;
+  render(scene: THREE.Scene, camera: THREE.Camera): void;
+  dispose(): void;
+};
+
 export class FootballScene {
-  private readonly renderer: THREE.WebGLRenderer;
+  private renderer: GameRenderer | null = null;
+  private rendererBackend = 'WebGL2';
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(52, 1, 0.1, 120);
   private readonly loader = new GLTFLoader();
@@ -134,18 +144,9 @@ export class FootballScene {
   private lastHudTime = 0;
 
   constructor(
-    private readonly canvas: HTMLCanvasElement,
+    private canvas: HTMLCanvasElement,
     private readonly onHud: (snapshot: HudSnapshot) => void,
   ) {
-    this.renderer = new THREE.WebGLRenderer({
-      canvas,
-      antialias: false,
-      alpha: false,
-      powerPreference: 'low-power',
-    });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.shadowMap.enabled = false;
     this.scene.background = new THREE.Color(0x14251a);
     this.scene.fog = new THREE.Fog(0x14251a, 35, 85);
 
@@ -162,7 +163,7 @@ export class FootballScene {
   }
 
   async start(): Promise<void> {
-    await RAPIER.init();
+    await Promise.all([RAPIER.init(), this.initializeRenderer()]);
     if (this.disposed) return;
 
     const metadataResponse = await fetch('/assets/player/physics_and_sockets.json');
@@ -191,11 +192,12 @@ export class FootballScene {
     await this.loadAssets();
     if (this.disposed) return;
 
-    this.status = 'Ready · WASD · Q pass · SPACE shoot · ' + this.animationStatus;
+    this.status = 'Ready · ' + this.rendererBackend + ' · WASD · Q pass · SPACE shoot';
     this.running = true;
     this.clock.start();
     this.publishHud(true);
     this.frameHandle = requestAnimationFrame(this.animate);
+    void this.loadRemainingAnimations();
   }
 
   dispose(): void {
@@ -211,7 +213,65 @@ export class FootballScene {
 
     this.animationController.dispose();
     this.world?.free();
-    this.renderer.dispose();
+    this.renderer?.dispose();
+  }
+
+  private getRenderPixelRatio(): number {
+    const deviceMemory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
+    const logicalCores = navigator.hardwareConcurrency || 8;
+    const lowMemoryDevice = deviceMemory <= 4 || logicalCores <= 4;
+    const maximumRatio = lowMemoryDevice ? 0.85 : 1;
+    return Math.min(window.devicePixelRatio || 1, maximumRatio);
+  }
+
+  private async initializeRenderer(): Promise<void> {
+    const options = {
+      canvas: this.canvas,
+      antialias: false,
+      alpha: false,
+      powerPreference: 'low-power' as const,
+    };
+
+    const hasWebGPU = window.isSecureContext &&
+      'gpu' in (navigator as Navigator & { gpu?: unknown });
+
+    if (hasWebGPU) {
+      try {
+        const { WebGPURenderer } = await import('three/webgpu');
+        const renderer = new WebGPURenderer(options);
+        renderer.setPixelRatio(this.getRenderPixelRatio());
+        renderer.outputColorSpace = THREE.SRGBColorSpace;
+        renderer.shadowMap.enabled = false;
+        await renderer.init();
+
+        this.renderer = renderer as unknown as GameRenderer;
+        const backend = (renderer as unknown as {
+          backend?: { isWebGPUBackend?: boolean };
+        }).backend;
+        this.rendererBackend = backend?.isWebGPUBackend ? 'WebGPU' : 'WebGL2 fallback';
+        this.resize();
+        return;
+      } catch (error) {
+        console.warn('[MYFC] WebGPU initialization failed; switching to WebGL2.', error);
+        // A canvas cannot switch graphics-context types after WebGPU has claimed it.
+        const replacement = this.canvas.cloneNode(false) as HTMLCanvasElement;
+        replacement.width = this.canvas.width;
+        replacement.height = this.canvas.height;
+        this.canvas.replaceWith(replacement);
+        this.canvas = replacement;
+      }
+    }
+
+    const renderer = new THREE.WebGLRenderer({
+      ...options,
+      canvas: this.canvas,
+    });
+    renderer.setPixelRatio(this.getRenderPixelRatio());
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.shadowMap.enabled = false;
+    this.renderer = renderer;
+    this.rendererBackend = 'WebGL2';
+    this.resize();
   }
 
   private createLighting(): void {
@@ -289,7 +349,7 @@ export class FootballScene {
       this.animationController.loadedAnimationCount +
       '/' +
       this.animationController.totalAnimationCount +
-      ' FBX clips loaded';
+      ' core locomotion FBX clips ready';
     if (missingAnimations.length > 0) {
       this.animationStatus += ' · missing ' + missingAnimations
         .map((name) => name.replace(/\.fbx$/i, ''))
@@ -332,6 +392,63 @@ export class FootballScene {
     this.getSocketContactTarget(this.headSocket, this.previousHeadSocketPosition);
   }
 
+  private async prefetchAnimationAssets(urls: string[]): Promise<void> {
+    if (urls.length === 0 || typeof Worker === 'undefined') return;
+
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      const worker = new Worker('/asset-prefetch.worker.js', {
+        type: 'module',
+        name: 'myfc-asset-prefetch',
+      });
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timeout);
+        worker.terminate();
+        resolve();
+      };
+      const timeout = window.setTimeout(finish, 45000);
+
+      worker.onmessage = (event: MessageEvent<{ type?: string }>) => {
+        if (event.data?.type === 'complete' || event.data?.type === 'error') finish();
+      };
+      worker.onerror = finish;
+      worker.postMessage({ type: 'prefetch', urls });
+    });
+  }
+
+  private async loadRemainingAnimations(): Promise<void> {
+    if (this.disposed) return;
+    const pendingUrls = this.animationController.getPendingAssetUrls();
+    if (pendingUrls.length === 0) return;
+
+    this.animationStatus = this.animationController.loadedAnimationCount +
+      '/' + this.animationController.totalAnimationCount +
+      ' locomotion clips ready · action assets warming';
+    this.publishHud(true);
+
+    try {
+      await this.prefetchAnimationAssets(pendingUrls);
+      if (this.disposed) return;
+
+      const missing = await this.animationController.loadRemaining();
+      this.animationStatus = this.animationController.loadedAnimationCount +
+        '/' + this.animationController.totalAnimationCount + ' FBX clips loaded';
+      if (missing.length > 0) {
+        this.animationStatus += ' · missing ' + missing
+          .map((name) => name.replace(/\\.fbx$/i, ''))
+          .join(', ');
+        console.warn('[MYFC] Missing or rejected background FBX animations:', missing);
+      }
+    } catch (error) {
+      this.animationStatus = 'Core locomotion ready · action animation loading failed';
+      console.warn('[MYFC] Background animation loading failed:', error);
+    }
+
+    if (!this.disposed) this.publishHud(true);
+  }
+
   private onKeyDown = (event: KeyboardEvent): void => {
     const key = event.key.toLowerCase();
     if ([' ', 'alt', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) {
@@ -361,7 +478,7 @@ export class FootballScene {
     if (this.disposed) return;
     const width = Math.max(1, this.canvas.clientWidth || window.innerWidth);
     const height = Math.max(1, this.canvas.clientHeight || window.innerHeight);
-    this.renderer.setSize(width, height, false);
+    this.renderer?.setSize(width, height, false);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
   };
@@ -382,7 +499,7 @@ export class FootballScene {
 
     this.syncVisuals(this.accumulator / FIXED_STEP);
     this.updateCamera(frameDelta);
-    this.renderer.render(this.scene, this.camera);
+    this.renderer?.render(this.scene, this.camera);
     this.publishHud();
 
     this.frameHandle = requestAnimationFrame(this.animate);
@@ -959,10 +1076,10 @@ export class FootballScene {
     const velocity = this.ballBody.linvel();
     const angular = this.ballBody.angvel();
     const inertia = (2 / 3) * BALL_MASS * this.ballRadius * this.ballRadius;
+    const surface = BALL_SURFACES[this.ballSurface];
 
     if (velocity.y < -0.5) {
       const normalSpeed = -velocity.y;
-      const surface = BALL_SURFACES[this.ballSurface];
       const restitution = THREE.MathUtils.clamp(
         0.8 - 0.022 * normalSpeed + surface.restitutionOffset,
         0.4,

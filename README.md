@@ -111,3 +111,13 @@ The ball radius and player socket definitions are read from `physics_and_sockets
 The FBX files have been inspected as binary FBX assets and their Mixamo skeleton naming is consistent. The runtime includes an in-app visual preview for checking the actual retargeted poses and which foot each action uses. A live browser visual run and frame-rate measurement have not been performed in this environment, so the preview panel should be used locally to confirm the strike/pass/spin left-right assignments and final contact timing.
 
 The prototype is not yet a full match. It has no AI, goalkeeper, multiplayer, tackling, player switching, or full match rules.
+
+
+## Loading, caching and renderer fallback
+
+- The renderer tries Three.js `WebGPURenderer` on secure contexts with a WebGPU API. Three.js automatically uses its WebGL 2 backend when WebGPU is unavailable; a separate `WebGLRenderer` is retained as a final initialization fallback.
+- Rendering resolution is capped at 1.0 device pixel ratio, and at 0.85 on lower-memory / lower-core devices to reduce GPU fill cost.
+- The first playable state loads the player, ball and core locomotion clips (idle, jog and run). Passing, shooting, receiving, heading and turn clips are fetched in a dedicated worker, cached, and parsed sequentially during browser idle periods.
+- The production service worker uses network-first navigation and stale-while-revalidate caching for same-origin build and game assets. The runtime cache is versioned and old MYFC caches are removed on activation.
+- The worker only downloads and caches assets; Three.js FBX retargeting still runs on the main thread because it must bind the loaded clips to the live player skeleton. This reduces network contention but does not eliminate every possible parse-time frame spike.
+- The service worker is production-only. Use `pnpm build` and `pnpm preview` (or deploy over HTTPS) to test offline caching. Local development on Vite does not register the production worker.
