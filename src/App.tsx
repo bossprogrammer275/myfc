@@ -17,7 +17,7 @@ const LOCOMOTION_PREVIEWS = [
   ['jog', 'Jog'],
   ['run', 'Run'],
   ['sprint', 'Sprint'],
-  ['dribble', 'Dribble'],
+  ['dribble', 'Dribble (jog fallback)'],
 ] as const;
 
 const ACTION_PREVIEWS = [
