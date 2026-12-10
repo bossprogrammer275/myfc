@@ -417,7 +417,7 @@ export class FootballScene {
     const acceleration = hasInput ? 10.5 : 14;
     this.approachVector(this.currentVelocity, this.desiredVelocity, acceleration * delta);
 
-    const speed = this.currentVelocity.length();
+    let speed = this.currentVelocity.length();
     if (speed > 0.05) {
       this.movementDirection.copy(this.currentVelocity).multiplyScalar(1 / speed);
     } else {
@@ -453,6 +453,7 @@ export class FootballScene {
         corrected.z / Math.max(delta, 0.001),
       );
       const correctedSpeed = this.currentVelocity.length();
+      speed = correctedSpeed;
       if (correctedSpeed > 0.05) {
         this.movementDirection.copy(this.currentVelocity).multiplyScalar(1 / correctedSpeed);
       } else {
