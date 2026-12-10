@@ -7,7 +7,7 @@ on:
       - ".github/workflows/validate-temp.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -22,6 +22,16 @@ jobs:
           node-version: 24
       - name: Install dependencies
         run: pnpm install --no-frozen-lockfile
+      - name: Commit generated dependency lockfile
+        shell: bash
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if [ -f pnpm-lock.yaml ] && ! git ls-files --error-unmatch pnpm-lock.yaml >/dev/null 2>&1; then
+            git add pnpm-lock.yaml
+            git commit -m 'chore: add pnpm dependency lockfile'
+            git push origin HEAD:main
+          fi
       - name: Build frontend
         run: pnpm build
       - name: Prepare player and ball assets
