@@ -80,8 +80,10 @@ export default function App() {
           <span className="test-tag">KEYBOARD</span>
         </div>
         <div className="control-row"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Move player</span></div>
+        <div className="control-row"><kbd>ALT</kbd><span>Walk slowly</span></div>
         <div className="control-row"><kbd>SHIFT</kbd><span>Sprint</span></div>
         <div className="control-row"><kbd>SPACE</kbd><span>Right-foot kick</span></div>
+        <div className="control-row"><kbd>E</kbd><span>Left-foot kick</span></div>
         <div className="control-row"><kbd>R</kbd><span>Reset player and ball</span></div>
         <p className="hint">Keep the ball close while moving to test automatic foot touches. The ball remains a Rapier rigid body.</p>
       </aside>
