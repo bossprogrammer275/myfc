@@ -1,4 +1,4 @@
-name: Temporary player GLB inspection
+name: Temporary player GLB inspection # run on this second commit
 
 on:
   push:
