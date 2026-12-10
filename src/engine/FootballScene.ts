@@ -26,7 +26,7 @@ const SOCKETS: SocketNames = {
   head: 'Socket_Ball_Head',
 };
 
-const FIXED_STEP = 1 / 60;
+const FIXED_STEP = 1 / 240;
 const BALL_RADIUS = DEFAULT_BALL_RADIUS;
 const BALL_MASS = 0.43;
 const AIR_DENSITY = 1.2;
@@ -90,6 +90,7 @@ export class FootballScene {
   private readonly interpolatedBallRotation = new THREE.Quaternion();
   private readonly previousRightFootPosition = new THREE.Vector3();
   private readonly previousLeftFootPosition = new THREE.Vector3();
+  private readonly previousHeadSocketPosition = new THREE.Vector3();
   private readonly socketVelocity = new THREE.Vector3();
   private readonly kickDirection = new THREE.Vector3();
 
@@ -105,6 +106,7 @@ export class FootballScene {
   private shootRequested = false;
   private forcedLeftShotRequested = false;
   private passRequested = false;
+  private forcedLeftPassRequested = false;
   private headerRequested = false;
   private turnRequested = false;
 
@@ -312,6 +314,7 @@ export class FootballScene {
     this.syncVisuals(1);
     this.getSocketContactTarget(this.rightFootSocket, this.previousRightFootPosition);
     this.getSocketContactTarget(this.leftFootSocket, this.previousLeftFootPosition);
+    this.getSocketContactTarget(this.headSocket, this.previousHeadSocketPosition);
   }
 
   private onKeyDown = (event: KeyboardEvent): void => {
@@ -324,6 +327,7 @@ export class FootballScene {
     if (key === ' ' && !event.repeat) this.shootRequested = true;
     if (key === 'e' && !event.repeat) this.forcedLeftShotRequested = true;
     if (key === 'q' && !event.repeat) this.passRequested = true;
+    if (key === 'g' && !event.repeat) this.forcedLeftPassRequested = true;
     if (key === 'h' && !event.repeat) this.headerRequested = true;
     if (key === 't' && !event.repeat) this.turnRequested = true;
     if (key === 'r' && !event.repeat) this.resetRequested = true;
@@ -354,12 +358,6 @@ export class FootballScene {
       this.previewLocomotion = null;
     }
 
-    this.animationController.update(
-      frameDelta,
-      this.previewLocomotion ?? this.resolveLocomotionState(),
-      this.getAnimationPlaybackRate(this.previewLocomotion ?? undefined),
-    );
-
     this.accumulator += frameDelta;
     while (this.accumulator >= FIXED_STEP) {
       this.fixedUpdate(FIXED_STEP);
@@ -375,6 +373,12 @@ export class FootballScene {
   };
 
   private fixedUpdate(delta: number): void {
+    this.animationController.update(
+      delta,
+      this.previewLocomotion ?? this.resolveLocomotionState(),
+      this.getAnimationPlaybackRate(this.previewLocomotion ?? undefined),
+    );
+
     if (this.resetRequested) {
       this.resetRequested = false;
       this.resetPlayerAndBall();
@@ -415,6 +419,17 @@ export class FootballScene {
         Math.cos(targetYaw - this.currentPlayerYaw),
       );
       this.currentPlayerYaw += angleDelta * (1 - Math.exp(-delta * 12));
+
+      if (
+        this.hasPossession &&
+        Math.abs(angleDelta) > 1.25 &&
+        this.elapsed - this.lastTurnAt > 1.1 &&
+        !this.animationController.isOneShotPlaying
+      ) {
+        if (this.animationController.playTurn(angleDelta < 0 ? 'left' : 'right')) {
+          this.lastTurnAt = this.elapsed;
+        }
+      }
     }
 
     const current = this.playerBody.translation();
@@ -500,6 +515,10 @@ export class FootballScene {
       this.passRequested = false;
       this.requestBallAction('pass');
     }
+    if (this.forcedLeftPassRequested) {
+      this.forcedLeftPassRequested = false;
+      this.requestBallAction('pass', 'left');
+    }
     if (this.headerRequested) {
       this.headerRequested = false;
       this.requestHeader();
@@ -512,7 +531,6 @@ export class FootballScene {
     if (this.pendingBallAction) {
       this.processPendingBallAction(delta);
     } else {
-      this.tryAutoReceive();
       this.tryAutoAcquirePossession();
     }
 
@@ -662,7 +680,11 @@ export class FootballScene {
       Math.sin(this.currentPlayerYaw - this.previousPlayerYaw),
       Math.cos(this.currentPlayerYaw - this.previousPlayerYaw),
     );
-    const turn: TurnDirection = yawDelta < 0 ? 'left' : 'right';
+    const turn: TurnDirection = this.keys.has('a')
+      ? 'left'
+      : this.keys.has('d')
+        ? 'right'
+        : yawDelta < 0 ? 'left' : 'right';
     if (this.animationController.playTurn(turn)) {
       this.lastTurnAt = this.elapsed;
     }
@@ -702,7 +724,7 @@ export class FootballScene {
     if (elapsedAction < minimumWindup) return;
 
     const previousSocket = isHeader
-      ? this.previousRightFootPosition
+      ? this.previousHeadSocketPosition
       : this.pendingActionFoot === 'right'
         ? this.previousRightFootPosition
         : this.previousLeftFootPosition;
@@ -758,7 +780,7 @@ export class FootballScene {
 
     const spin = this.ballBody.angvel();
     this.spinAxis.crossVectors(direction, this.up).normalize();
-    const backspin = action === 'pass' ? 2.3 : action === 'shoot' ? 4.2 : 1.1;
+    const backspin = (action === 'pass' ? 2.3 : action === 'shoot' ? 4.2 : 1.1) * Math.PI * 2;
     this.ballBody.setAngvel({
       x: spin.x + this.spinAxis.x * backspin,
       y: spin.y,
@@ -769,32 +791,8 @@ export class FootballScene {
     this.hasPossession = false;
   }
 
-  private tryAutoReceive(): void {
-    if (this.hasPossession || this.animationController.isOneShotPlaying) return;
-    if (this.elapsed - this.lastReceiveAt < 1.6) return;
-
-    const ballPosition = this.ballBody.translation();
-    this.playerToBall.set(
-      ballPosition.x - this.currentPlayerPosition.x,
-      0,
-      ballPosition.z - this.currentPlayerPosition.z,
-    );
-    const distance = this.playerToBall.length();
-    if (distance > 1.7 || ballPosition.y > 1.4) return;
-
-    const velocity = this.ballBody.linvel();
-    const towardPlayer = distance > 0.001
-      ? (velocity.x * -this.playerToBall.x + velocity.z * -this.playerToBall.z) / distance
-      : 0;
-    if (towardPlayer < 0.5 || Math.hypot(velocity.x, velocity.y, velocity.z) < 2.2) return;
-
-    if (this.animationController.playReceive()) {
-      this.lastReceiveAt = this.elapsed;
-    }
-  }
-
   private tryAutoAcquirePossession(): void {
-    if (this.hasPossession || this.pendingBallAction || this.animationController.isOneShotPlaying) return;
+    if (this.hasPossession || this.pendingBallAction) return;
 
     const ballPosition = this.ballBody.translation();
     const velocity = this.ballBody.linvel();
@@ -816,6 +814,9 @@ export class FootballScene {
     if (ballSpeed > 8.5 && !travellingTowardPlayer) return;
 
     this.hasPossession = true;
+    if (ballSpeed > 1.8 && this.elapsed - this.lastReceiveAt >= 1.6) {
+      if (this.animationController.playReceive()) this.lastReceiveAt = this.elapsed;
+    }
   }
 
   private updateBallPossessionForce(): void {
@@ -988,6 +989,9 @@ export class FootballScene {
     if (this.getSocketContactTarget(this.leftFootSocket, this.contactTarget)) {
       this.previousLeftFootPosition.copy(this.contactTarget);
     }
+    if (this.getSocketContactTarget(this.headSocket, this.contactTarget)) {
+      this.previousHeadSocketPosition.copy(this.contactTarget);
+    }
   }
 
   private onAnimationPreview = (event: Event): void => {
@@ -1040,6 +1044,7 @@ export class FootballScene {
     this.shootRequested = false;
     this.forcedLeftShotRequested = false;
     this.passRequested = false;
+    this.forcedLeftPassRequested = false;
     this.headerRequested = false;
     this.turnRequested = false;
     this.previewLocomotion = null;
