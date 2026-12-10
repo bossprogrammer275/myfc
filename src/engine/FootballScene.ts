@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { PlayerAnimationController, type LocomotionState, type KickFoot, type TurnDirection } from './PlayerAnimationController';
+import { PlayerAnimationController, type LocomotionState, type KickFoot } from './PlayerAnimationController';
 import { BALL_RADIUS as DEFAULT_BALL_RADIUS, BALL_COLLISION_GROUPS, PLAYER_COLLISION_GROUPS, createPitchVisuals, createPitchColliders } from './PitchEnvironment';
 
 export type HudSnapshot = {
@@ -442,7 +442,7 @@ export class FootballScene {
         this.elapsed - this.lastTurnAt > 1.1 &&
         !this.animationController.isOneShotPlaying
       ) {
-        if (this.animationController.playTurn(angleDelta < 0 ? 'left' : 'right')) {
+        if (this.animationController.playTurn()) {
           this.lastTurnAt = this.elapsed;
         }
       }
@@ -705,16 +705,7 @@ export class FootballScene {
     if (!this.hasPossession || this.pendingBallAction || this.animationController.isOneShotPlaying) return;
     if (this.elapsed - this.lastTurnAt < 1.25) return;
 
-    const yawDelta = Math.atan2(
-      Math.sin(this.currentPlayerYaw - this.previousPlayerYaw),
-      Math.cos(this.currentPlayerYaw - this.previousPlayerYaw),
-    );
-    const turn: TurnDirection = this.keys.has('a')
-      ? 'left'
-      : this.keys.has('d')
-        ? 'right'
-        : yawDelta < 0 ? 'left' : 'right';
-    if (this.animationController.playTurn(turn)) {
+    if (this.animationController.playTurn()) {
       this.lastTurnAt = this.elapsed;
     }
   }
@@ -1066,12 +1057,12 @@ export class FootballScene {
 
     const actions = [
       'passRight', 'passLeft', 'shootRight', 'shootLeft',
-      'turnLeft', 'turnRight', 'header', 'receive',
+      'turnWithBall', 'header', 'receive',
     ];
     if (actions.includes(key)) {
       const loaded = this.animationController.playAction(
         key as 'passRight' | 'passLeft' | 'shootRight' | 'shootLeft'
-          | 'turnLeft' | 'turnRight' | 'header' | 'receive',
+          | 'turnWithBall' | 'header' | 'receive',
       );
       this.status = loaded
         ? 'Animation preview · ' + key

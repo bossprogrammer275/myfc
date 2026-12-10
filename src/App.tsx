@@ -21,8 +21,7 @@ const LOCOMOTION_PREVIEWS = [
 
 const ACTION_PREVIEWS = [
   ['receive', 'Receive'],
-  ['turnLeft', 'Turn L'],
-  ['turnRight', 'Turn R'],
+  ['turnWithBall', 'Turn with ball'],
   ['header', 'Header'],
   ['passRight', 'Pass R'],
   ['passLeft', 'Pass L'],

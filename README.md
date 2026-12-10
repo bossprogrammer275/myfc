@@ -26,15 +26,14 @@ The game loads these committed assets from `public/assets/player/animations/`:
 | `Jog Forward.fbx` | Jog |
 | `Jog Forward (1).fbx` | Run and sprint |
 | `Receive.fbx` | First touch / receive |
-| `Soccer Spin.fbx` | Turn with ball, left |
-| `Soccer Spin (1).fbx` | Turn with ball, right |
+| `Soccer Spin.fbx` | Turn with ball (single available clip) |
 | `Header.fbx` | Header |
 | `Soccer Pass.fbx` | Right-foot pass |
 | `Soccer Pass (1).fbx` | Left-foot pass |
 | `Strike Foward Jog.fbx` | Right-foot shot |
 | `Strike Foward Jog (1).fbx` | Left-foot shot |
 
-The two strike-foot assignments and the left/right Soccer Spin assignments are provisional until checked in the animation preview panel. Use the preview buttons in the test screen to verify their visible direction and contact pose on the player model.
+The two strike-foot assignments are provisional until checked in the animation preview panel. The current pack contains one `Soccer Spin.fbx`, so it is exposed as a single `Turn with ball` action rather than pretending there are separate left/right clips. Use the preview panel to confirm its visible direction and contact pose on the player model.
 
 ### Locomotion without separate walk/sprint files
 
