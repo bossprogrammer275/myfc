@@ -143,3 +143,74 @@ kbd {
   .hint { display: none; }
   .metrics { margin-top: 9px; gap: 7px; }
 }
+
+
+.animation-test-panel {
+  position: absolute;
+  left: 20px;
+  bottom: 20px;
+  width: 340px;
+  padding: 13px;
+  border: 1px solid rgba(177, 209, 184, .17);
+  border-radius: 15px;
+  background: rgba(9, 21, 14, .84);
+  backdrop-filter: blur(15px);
+}
+.preview-caption {
+  display: block;
+  margin-top: 11px;
+  color: #829889;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: .12em;
+}
+.animation-buttons {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  margin-top: 6px;
+}
+.animation-buttons button {
+  min-width: 0;
+  padding: 7px 4px;
+  border: 1px solid #395345;
+  border-radius: 7px;
+  background: rgba(23, 41, 30, .86);
+  color: #e5f0e8;
+  font: 700 9px ui-sans-serif, system-ui, sans-serif;
+  cursor: pointer;
+}
+.animation-buttons button:hover {
+  border-color: #b7ee80;
+  color: #d7ffad;
+}
+.animation-status {
+  margin: 13px 0 0;
+  color: #9fc09e;
+  font-size: 9px;
+  line-height: 1.4;
+}
+@media (max-width: 900px) {
+  .animation-test-panel {
+    left: 12px;
+    bottom: 12px;
+    width: min(310px, 46vw);
+    padding: 10px;
+  }
+  .animation-buttons button { padding: 6px 3px; font-size: 8px; }
+}
+@media (max-width: 700px) {
+  .animation-test-panel {
+    left: 12px;
+    bottom: 12px;
+    width: min(210px, 44vw);
+    max-height: 27vh;
+    overflow: auto;
+    padding: 9px;
+  }
+  .animation-test-panel .panel-heading { font-size: 7px; }
+  .preview-caption { margin-top: 8px; font-size: 7px; }
+  .animation-buttons { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .animation-buttons button { padding: 5px 2px; font-size: 7px; }
+  .animation-status { font-size: 8px; }
+}
