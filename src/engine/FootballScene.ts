@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { PlayerAnimationController, type LocomotionState, type KickFoot } from './PlayerAnimationController';
+import { PlayerAnimationController, type LocomotionState, type KickFoot, type TurnDirection } from './PlayerAnimationController';
+import { BALL_RADIUS as DEFAULT_BALL_RADIUS, BALL_COLLISION_GROUPS, PLAYER_COLLISION_GROUPS, createPitchVisuals, createPitchColliders } from './PitchEnvironment';
 
 export type HudSnapshot = {
   status: string;
@@ -9,6 +10,8 @@ export type HudSnapshot = {
   ballSpeed: number;
   distanceToBall: number;
   movement: string;
+  possession: boolean;
+  animationStatus: string;
 };
 
 type SocketNames = {
@@ -24,8 +27,12 @@ const SOCKETS: SocketNames = {
 };
 
 const FIXED_STEP = 1 / 60;
-const BALL_RADIUS = 0.11;
+const BALL_RADIUS = DEFAULT_BALL_RADIUS;
 const BALL_MASS = 0.43;
+const AIR_DENSITY = 1.2;
+const DRY_ROLLING_RESISTANCE = 0.075;
+const DRY_SURFACE_FRICTION = 0.55;
+let BALL_CROSS_SECTION = Math.PI * BALL_RADIUS * BALL_RADIUS;
 type PlayerPhysicsMetadata = { units: string; up: string; forward: string; ball_radius: number; sockets: Record<string, { parent_bone: string; world_position: number[] }> };
 const PLAYER_BODY_CENTER = 0.9;
 const PLAYER_SPEED = 3.2;
@@ -47,6 +54,14 @@ export class FootballScene {
   private readonly ballWorld = new THREE.Vector3();
   private readonly contactTarget = new THREE.Vector3();
   private readonly temporaryVector = new THREE.Vector3();
+  private readonly ballVelocity = new THREE.Vector3();
+  private readonly ballSpin = new THREE.Vector3();
+  private readonly aerodynamicForce = new THREE.Vector3();
+  private readonly magnusDirection = new THREE.Vector3();
+  private readonly ballTarget = new THREE.Vector3();
+  private readonly possessionError = new THREE.Vector3();
+  private readonly playerToBall = new THREE.Vector3();
+  private readonly spinAxis = new THREE.Vector3();
 
   private ballRadius = BALL_RADIUS;
   private world!: RAPIER.World;
@@ -78,13 +93,26 @@ export class FootballScene {
   private readonly socketVelocity = new THREE.Vector3();
   private readonly kickDirection = new THREE.Vector3();
 
+  private hasPossession = false;
+  private pendingBallAction: 'pass' | 'shoot' | 'header' | null = null;
+  private pendingActionFoot: KickFoot = 'right';
+  private pendingActionStarted = 0;
+  private pendingActionUntil = 0;
+  private previewLocomotion: LocomotionState | null = null;
+  private previewUntil = 0;
+  private lastReceiveAt = -10;
+  private lastTurnAt = -10;
+  private shootRequested = false;
+  private forcedLeftShotRequested = false;
+  private passRequested = false;
+  private headerRequested = false;
+  private turnRequested = false;
+
   private currentPlayerYaw = 0;
   private previousPlayerYaw = 0;
   private pendingKickFoot: KickFoot | null = null;
   private pendingKickUntil = 0;
   private dribbleAnimationActive = false;
-  private kickRequested = false;
-  private leftKickRequested = false;
   private running = false;
   private disposed = false;
   private frameHandle = 0;
@@ -113,13 +141,14 @@ export class FootballScene {
     this.scene.fog = new THREE.Fog(0x14251a, 35, 85);
 
     this.createLighting();
-    this.createPitch();
+    createPitchVisuals(this.scene);
     this.resize();
 
     window.addEventListener('resize', this.resize);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
+    window.addEventListener('myfc:animation-preview', this.onAnimationPreview as EventListener);
   }
 
   async start(): Promise<void> {
@@ -138,6 +167,7 @@ export class FootballScene {
       throw new Error('Player metadata contains an invalid ball radius.');
     }
     this.ballRadius = metadata.ball_radius;
+    BALL_CROSS_SECTION = Math.PI * this.ballRadius * this.ballRadius;
     for (const socketName of Object.values(SOCKETS)) {
       if (!metadata.sockets?.[socketName]) {
         throw new Error(`Player physics metadata is missing ${socketName}.`);
@@ -151,7 +181,7 @@ export class FootballScene {
     await this.loadAssets();
     if (this.disposed) return;
 
-    this.status = 'Ready · WASD to move · ' + this.animationStatus;
+    this.status = 'Ready · WASD · Q pass · SPACE shoot · ' + this.animationStatus;
     this.running = true;
     this.clock.start();
     this.publishHud(true);
@@ -166,6 +196,7 @@ export class FootballScene {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
+    window.removeEventListener('myfc:animation-preview', this.onAnimationPreview as EventListener);
 
     this.animationController.dispose();
     this.world?.free();
@@ -180,61 +211,8 @@ export class FootballScene {
     this.scene.add(keyLight);
   }
 
-  private createPitch(): void {
-    const grass = new THREE.Mesh(
-      new THREE.PlaneGeometry(60, 60),
-      new THREE.MeshStandardMaterial({
-        color: 0x347744,
-        roughness: 1,
-        metalness: 0,
-      }),
-    );
-    grass.rotation.x = -Math.PI / 2;
-    grass.position.y = -0.105;
-    this.scene.add(grass);
-
-    const lineMaterial = new THREE.LineBasicMaterial({
-      color: 0xd8e8d8,
-      transparent: true,
-      opacity: 0.58,
-    });
-    const points = [
-      new THREE.Vector3(-18, 0.006, -12),
-      new THREE.Vector3(18, 0.006, -12),
-      new THREE.Vector3(18, 0.006, 12),
-      new THREE.Vector3(-18, 0.006, 12),
-      new THREE.Vector3(-18, 0.006, -12),
-      new THREE.Vector3(0, 0.006, -12),
-      new THREE.Vector3(0, 0.006, 12),
-    ];
-    const fieldLines = new THREE.BufferGeometry().setFromPoints(points);
-    this.scene.add(new THREE.LineSegments(
-      new THREE.BufferGeometry().setFromPoints([
-        points[0], points[1], points[1], points[2],
-        points[2], points[3], points[3], points[4],
-        points[5], points[6],
-      ]),
-      lineMaterial,
-    ));
-    fieldLines.dispose();
-
-    const centreCircle = new THREE.Mesh(
-      new THREE.RingGeometry(2.95, 3, 48),
-      new THREE.MeshBasicMaterial({ color: 0xd8e8d8, transparent: true, opacity: 0.58, side: THREE.DoubleSide }),
-    );
-    centreCircle.rotation.x = -Math.PI / 2;
-    centreCircle.position.y = 0.008;
-    this.scene.add(centreCircle);
-  }
-
   private createPhysicsBodies(): void {
-    const groundBody = this.world.createRigidBody(
-      RAPIER.RigidBodyDesc.fixed().setTranslation(0, -0.1, 0),
-    );
-    this.world.createCollider(
-      RAPIER.ColliderDesc.cuboid(30, 0.1, 30).setFriction(0.9),
-      groundBody,
-    );
+    createPitchColliders(this.world);
 
     this.playerBody = this.world.createRigidBody(
       RAPIER.RigidBodyDesc.kinematicPositionBased()
@@ -243,7 +221,8 @@ export class FootballScene {
     this.playerCollider = this.world.createCollider(
       RAPIER.ColliderDesc.capsule(0.68, 0.22)
         .setFriction(0)
-        .setMass(1),
+        .setMass(1)
+        .setCollisionGroups(PLAYER_COLLISION_GROUPS),
       this.playerBody,
     );
     this.characterController = this.world.createCharacterController(0.01);
@@ -255,15 +234,16 @@ export class FootballScene {
     this.ballBody = this.world.createRigidBody(
       RAPIER.RigidBodyDesc.dynamic()
         .setTranslation(0, this.ballRadius + 0.015, 0.72)
-        .setLinearDamping(0.12)
-        .setAngularDamping(0.08)
+        .setLinearDamping(0)
+        .setAngularDamping(0)
         .setCcdEnabled(true),
     );
     this.world.createCollider(
       RAPIER.ColliderDesc.ball(this.ballRadius)
         .setMass(BALL_MASS)
-        .setFriction(0.72)
-        .setRestitution(0.28),
+        .setFriction(0.12)
+        .setRestitution(0.78)
+        .setCollisionGroups(BALL_COLLISION_GROUPS),
       this.ballBody,
     );
 
@@ -300,7 +280,7 @@ export class FootballScene {
       this.animationController.totalAnimationCount +
       ' FBX clips loaded';
     if (missingAnimations.length > 0) {
-      console.warn('[MYFC] Add missing FBX files to public/assets/animations:', missingAnimations);
+      console.warn('[MYFC] Missing or rejected FBX animations in public/assets/player/animations:', missingAnimations);
     }
     if (this.disposed) return;
 
@@ -339,11 +319,16 @@ export class FootballScene {
 
   private onKeyDown = (event: KeyboardEvent): void => {
     const key = event.key.toLowerCase();
-    if (key === ' ' || key === 'alt' || key.startsWith('arrow')) event.preventDefault();
+    if ([' ', 'alt', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) {
+      event.preventDefault();
+    }
     this.keys.add(key);
 
-    if (key === ' ' && !event.repeat) this.kickRequested = true;
-    if (key === 'e' && !event.repeat) this.leftKickRequested = true;
+    if (key === ' ' && !event.repeat) this.shootRequested = true;
+    if (key === 'e' && !event.repeat) this.forcedLeftShotRequested = true;
+    if (key === 'q' && !event.repeat) this.passRequested = true;
+    if (key === 'h' && !event.repeat) this.headerRequested = true;
+    if (key === 't' && !event.repeat) this.turnRequested = true;
     if (key === 'r' && !event.repeat) this.resetRequested = true;
   };
 
@@ -368,12 +353,14 @@ export class FootballScene {
     if (!this.running || this.disposed) return;
 
     const frameDelta = Math.min(this.clock.getDelta(), 0.05);
+    if (this.previewLocomotion && this.elapsed >= this.previewUntil) {
+      this.previewLocomotion = null;
+    }
 
-    // Evaluate the FBX pose before physics reads the foot sockets this frame.
     this.animationController.update(
       frameDelta,
-      this.resolveLocomotionState(),
-      this.getAnimationPlaybackRate(),
+      this.previewLocomotion ?? this.resolveLocomotionState(),
+      this.getAnimationPlaybackRate(this.previewLocomotion ?? undefined),
     );
 
     this.accumulator += frameDelta;
@@ -402,7 +389,6 @@ export class FootballScene {
       - (this.keys.has('s') || this.keys.has('arrowdown') ? 1 : 0);
 
     this.previousPlayerYaw = this.currentPlayerYaw;
-
     this.inputDirection.set(x, 0, z);
     const hasInput = this.inputDirection.lengthSq() > 0;
     if (hasInput) this.inputDirection.normalize();
@@ -414,8 +400,6 @@ export class FootballScene {
     this.desiredVelocity.copy(this.inputDirection).multiplyScalar(
       hasInput ? targetSpeed : 0,
     );
-
-    // Accelerate and brake instead of snapping to full speed on key-down/up.
     const acceleration = hasInput ? 10.5 : 14;
     this.approachVector(this.currentVelocity, this.desiredVelocity, acceleration * delta);
 
@@ -454,26 +438,38 @@ export class FootballScene {
         0,
         corrected.z / Math.max(delta, 0.001),
       );
-      const correctedSpeed = this.currentVelocity.length();
-      speed = correctedSpeed;
-      if (correctedSpeed > 0.05) {
-        this.movementDirection.copy(this.currentVelocity).multiplyScalar(1 / correctedSpeed);
+      speed = this.currentVelocity.length();
+      if (speed > 0.05) {
+        this.movementDirection.copy(this.currentVelocity).multiplyScalar(1 / speed);
       } else {
         this.movementDirection.set(0, 0, 0);
       }
     }
+
     this.playerBody.setNextKinematicTranslation({
       x: current.x + corrected.x,
       y: current.y + corrected.y,
       z: current.z + corrected.z,
     });
 
-    // Preserve the last and current physics transforms for render interpolation.
     this.previousPlayerPosition.copy(this.currentPlayerPosition);
     this.previousBallPosition.copy(this.currentBallPosition);
     this.previousBallRotation.copy(this.currentBallRotation);
+
+    this.playerVisual.position.set(
+      current.x + corrected.x,
+      current.y + corrected.y - PLAYER_BODY_CENTER,
+      current.z + corrected.z,
+    );
+    this.playerVisual.rotation.y = this.currentPlayerYaw;
+    this.playerVisual.updateMatrixWorld(true);
+
+    this.applyBallAerodynamics();
+    this.updateBallPossessionForce();
     this.world.step();
+
     this.elapsed += delta;
+    this.resolveBallGroundContact(delta);
 
     const playerPosition = this.playerBody.translation();
     this.currentPlayerPosition.set(
@@ -481,7 +477,6 @@ export class FootballScene {
       playerPosition.y - PLAYER_BODY_CENTER,
       playerPosition.z,
     );
-
     const ballPosition = this.ballBody.translation();
     this.currentBallPosition.set(ballPosition.x, ballPosition.y, ballPosition.z);
     const ballRotation = this.ballBody.rotation();
@@ -492,23 +487,36 @@ export class FootballScene {
       ballRotation.w,
     );
 
-    if (this.kickRequested) {
-      this.kickRequested = false;
-      this.requestKick('right');
-    }
-    if (this.leftKickRequested) {
-      this.leftKickRequested = false;
-      this.requestKick('left');
-    }
-
     this.playerVisual.position.copy(this.currentPlayerPosition);
     this.playerVisual.rotation.y = this.currentPlayerYaw;
     this.playerVisual.updateMatrixWorld(true);
 
-    if (this.pendingKickFoot) {
-      this.processPendingKick(delta);
-    } else if (speed > 0.45 && !this.animationController.isOneShotPlaying) {
-      this.tryDribbleTouch(delta);
+    if (this.shootRequested) {
+      this.shootRequested = false;
+      this.requestBallAction('shoot');
+    }
+    if (this.forcedLeftShotRequested) {
+      this.forcedLeftShotRequested = false;
+      this.requestBallAction('shoot', 'left');
+    }
+    if (this.passRequested) {
+      this.passRequested = false;
+      this.requestBallAction('pass');
+    }
+    if (this.headerRequested) {
+      this.headerRequested = false;
+      this.requestHeader();
+    }
+    if (this.turnRequested) {
+      this.turnRequested = false;
+      this.requestTurn();
+    }
+
+    if (this.pendingBallAction) {
+      this.processPendingBallAction(delta);
+    } else {
+      this.tryAutoReceive();
+      this.tryAutoAcquirePossession();
     }
 
     this.captureFootSocketPositions();
