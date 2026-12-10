@@ -1,4 +1,4 @@
-name: Temporary MYFC build validation
+name: Temporary MYFC build validation # trigger
 
 on:
   push:
