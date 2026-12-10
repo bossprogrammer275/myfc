@@ -1,17 +1,6 @@
 # MYFC
 
-A lightweight React + Three.js + Rapier testbed for the first football player prototype.
-
-## Current target
-
-One controllable player, one physical ball, and one small pitch. This phase validates player locomotion, animation blending, foot-to-ball contact, and basic ball movement. It is not yet a full match, AI, goalkeeper, multiplayer, stadium, or advanced ball-flight simulation.
-
-## Stack
-
-- React + TypeScript + Vite for the test application.
-- Three.js for GLB rendering, FBX animation loading/retargeting, and the camera.
-- Rapier 3D for the kinematic player collider and dynamic football rigid body.
-- Direct Three.js rendering. No React Three Fiber or post-processing.
+A lightweight React + Three.js + Rapier football-player testbed. The current build focuses on one controllable player, one physical ball, ball possession, and validating the football animation pack.
 
 ## Run locally
 
@@ -25,79 +14,100 @@ pnpm dev
 
 Open the local URL printed by Vite (normally http://localhost:5173).
 
-`pnpm prepare:assets` extracts the player GLB and socket metadata from `NPC_Ismail_11.zip`, copies the football GLB into `public/assets`, and creates `public/assets/animations`.
+`pnpm prepare:assets` extracts the player GLB and socket metadata from `NPC_Ismail_11.zip`, copies the football GLB into `public/assets/ball`, and ensures the committed FBX directory exists at `public/assets/player/animations`.
 
-## Player FBX animation pack
+## Player FBX pack
 
-Place these exact filenames in `public/assets/animations/`:
+The game loads these committed assets from `public/assets/player/animations/`:
 
-| File | Runtime state | Loop |
-| --- | --- | --- |
-| `Idle.fbx` | Idle | Yes |
-| `Walk.fbx` | Walk | Yes |
-| `Jog.fbx` | Jog | Yes |
-| `Run.fbx` | Run | Yes |
-| `Sprint.fbx` | Sprint | Yes |
-| `Dribble.fbx` | Close-control dribble | Yes |
-| `Kick_Right.fbx` | Right-foot kick | No |
-| `Kick_Left.fbx` | Left-foot kick | No |
+| FBX file | Engine role |
+| --- | --- |
+| `Offensive Idle.fbx` | Idle stance |
+| `Jog Forward.fbx` | Jog |
+| `Jog Forward (1).fbx` | Run and sprint |
+| `Receive.fbx` | First touch / receive |
+| `Soccer Spin.fbx` | Turn with ball, left |
+| `Soccer Spin (1).fbx` | Turn with ball, right |
+| `Header.fbx` | Header |
+| `Soccer Pass.fbx` | Right-foot pass |
+| `Soccer Pass (1).fbx` | Left-foot pass |
+| `Strike Foward Jog.fbx` | Right-foot shot |
+| `Strike Foward Jog (1).fbx` | Left-foot shot |
 
-The runtime loads the files one at a time, retargets them to the player skeleton, then releases each temporary FBX source scene. The GLB's embedded `Idle` and `Kick_R` clips are not used. There is no procedural leg-gait fallback.
+The two strike-foot assignments and the left/right Soccer Spin assignments are provisional until checked in the animation preview panel. Use the preview buttons in the test screen to verify their visible direction and contact pose on the player model.
 
-### FBX export requirements
+### Locomotion without separate walk/sprint files
 
-- Export animation-only FBX files with the complete armature/skeleton included. A mesh is optional; the animation skeleton is not.
-- Use the same Mixamo-compatible source skeleton and naming convention for all eight files. The retargeter maps the common Mixamo names to this player's custom bone names.
-- The left and right foot bones must be present and animated. The game reads `Socket_Ball_Foot_L` and `Socket_Ball_Foot_R` from the player GLB after each animation update.
-- Walk, jog, run, sprint, and dribble must be cyclic and in-place. Do not include horizontal root travel; Rapier owns world movement. Vertical hip motion is retained.
-- Kick clips must be single actions, not looping. Keep both feet visible in the animation and avoid translating the character root.
-- Avoid mixing rigs or retargeting to a different skeleton between clips. If a clip fails bone-coverage or foot-bone validation, it is skipped and reported in the browser console.
+There is no separate walk or sprint FBX in the current pack:
 
-The controller crossfades between locomotion states over a short blend window and carries the normalized animation phase between cycles. It also smooths playback-rate changes to reduce foot-cycle pops. Missing clips are reported in the HUD; movement falls back to the closest available locomotion clip.
+- Walk reuses `Jog Forward.fbx` at approximately 0.68×.
+- Jog uses `Jog Forward.fbx` at its normal cycle rate.
+- Run uses `Jog Forward (1).fbx`.
+- Sprint uses the run clip at approximately 1.18×.
+- Dribbling uses the jog clip at a slightly reduced rate while the ball is possessed.
+
+The controller phase-matches loops and crossfades between clips. The FBX files are loaded sequentially, retargeted to the player's Mixamo-compatible skeleton, and their temporary source scenes are released after retargeting.
+
+### Skeleton and Mixamo settings
+
+The uploaded files contain Mixamo-style `mixamorig` skeleton tracks. The FBX clips are baked animation data; settings such as Arm Space and Overdrive are not exposed as editable runtime controls inside the FBX. Their effects are already represented by the exported keyframes. Runtime tuning is done through animation playback speed, blending, and transition timing.
+
+Walk, jog and run clips should be cyclic and in-place. Rapier controls world movement, so horizontal root translation in a locomotion clip should be removed during export. The retargeter checks that the target skeleton and both foot bones are mapped before accepting a clip.
 
 ## Test controls
 
 | Input | Action |
 | --- | --- |
-| W A S D | Move |
-| Alt | Walk slowly |
+| W A S D | Move and face the input direction |
+| Alt | Walk |
 | Shift | Sprint |
-| Space | Right-foot kick |
-| E | Left-foot kick |
+| Space | Shoot using the nearest foot socket |
+| E | Force left-foot shot |
+| Q | Pass using the nearest foot socket |
+| G | Force left-foot pass |
+| H | Header when the ball is close to the head socket |
+| T | Turn with the ball |
 | R | Reset player and ball |
 
-Movement accelerates and brakes instead of snapping to full speed. Player and ball transforms are interpolated between fixed 60 Hz Rapier steps before rendering, and the camera follows the interpolated player transform.
+The on-screen Animation Visual Test panel previews idle, walk, jog, run, sprint, receive, turns, header, both passes, and both shots. The panel also changes the ball surface physics between dry, wet, and long grass.
 
-## Player rig and ball sockets
+## Player movement and ball possession
 
-The player asset is `NPC_Ismail_11/NPC_Ismail_11.glb` inside the ZIP. It has a skinned 23-joint rig and 19 mesh groups.
+- Rapier controls the player capsule and the ball rigid body.
+- Movement accelerates and brakes instead of snapping immediately to full speed.
+- Player facing eases towards the movement direction.
+- The player and ball visuals are interpolated between fixed physics steps.
+- Physics and animated socket sampling run at 240 Hz, matching the ball reference simulation step.
+- Approaching a controllable ball automatically acquires possession.
+- During possession, a spring-damper force keeps the dynamic ball close to the animated foot socket. The ball is not parented to the player and remains a Rapier rigid body.
+- Passes and shots release possession and wait for the relevant animated foot socket to reach the ball before applying the kick impulse.
+- The closest foot socket selects left or right automatically. The explicit left-foot controls override that selection.
+- Headers use the named head socket.
 
-Important named nodes:
+## Ball physics reference
 
-- `Socket_Ball_Foot_R` under `RightFoot`
-- `Socket_Ball_Foot_L` under `LeftFoot`
-- `Socket_Ball_Head` under `Head`
+The runtime translates the mechanics from `Ball Physics Test Field.html` into the Rapier ball update:
 
-The game reads `physics_and_sockets.json` for its coordinate system and ball radius. Socket world positions are read from the animated player rig. The head socket is reserved for a later heading action.
+- Gravity, speed-dependent aerodynamic drag, and the Magnus force from angular velocity.
+- Spin damping while airborne and rolling.
+- Ground bounce using the speed-dependent restitution formula.
+- Spin-aware ground contact friction and rolling resistance.
+- Dry, wet, and long-grass friction / rolling-resistance presets.
+- Collision against the goal posts, crossbars, net enclosure, and perimeter fence.
 
-## Ball integration
+The ball radius and player socket definitions are read from `physics_and_sockets.json`. World units are metres, +Y is up, and the player model faces +Z.
 
-The original `Ball Physics Test Field.html` is a reference for the earlier custom ball simulation only. Its speed presets, wind/drag model, Magnus curve, spin controls, surface presets, and goal/net test configuration are not used by the runtime.
+## Pitch environment
 
-The current test uses:
+- Regulation playing area: 105 m × 68 m.
+- Full markings, halfway line, centre circle, penalty areas and goal areas.
+- Two 7.32 m × 2.44 m goals with visual nets and collision geometry for posts, crossbars, back, sides and roof.
+- A tall enclosed perimeter fence prevents the ball leaving the test arena.
+- Lightweight surrounding ground, sky/fog, fence mesh and floodlight structures.
+- The scene uses direct Three.js rendering, without React Three Fiber or post-processing.
 
-- A Rapier dynamic rigid body and sphere collider for the ball.
-- A kinematic character controller for the player.
-- A fixed 60 Hz physics step.
-- Basic gravity, collision, friction, and restitution.
-- Short impulses from the actual animated left/right foot socket positions. Dribble touches and kicks are only applied when the ball is within the foot-contact radius; the ball is never parented to the player.
-- Interpolated player and ball visuals between physics steps.
+## Current verification limits
 
-World units are metres, +Y is up, and the player model faces +Z. The ball radius is read from the player's socket metadata.
+The FBX files have been inspected as binary FBX assets and their Mixamo skeleton naming is consistent. The runtime includes an in-app visual preview for checking the actual retargeted poses and which foot each action uses. A live browser visual run and frame-rate measurement have not been performed in this environment, so the preview panel should be used locally to confirm the strike/pass/spin left-right assignments and final contact timing.
 
-## Current limitations
-
-- The FBX files are not included yet. Until they are placed in `public/assets/animations/`, the player stays in its GLB rest pose and the HUD reports how many FBX clips loaded.
-- Kick contact is based on the animated foot socket reaching the ball, not a hand-authored animation event track.
-- No passing selector, tackle, jump, header, goalkeeper, or AI is implemented yet.
-- The ball physics HTML is intentionally not used as the runtime engine.
+The prototype is not yet a full match. It has no AI, goalkeeper, multiplayer, tackling, player switching, or full match rules.
