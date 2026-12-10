@@ -2,6 +2,3 @@ node_modules/
 dist/
 .vite/
 .DS_Store
-public/assets/player/NPC_Ismail_11.glb
-public/assets/player/physics_and_sockets.json
-public/assets/ball/soccer_ball_low-poly_pbr.glb

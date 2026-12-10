@@ -1,0 +1,545 @@
+{
+ "units": "metres",
+ "up": "+Y",
+ "forward": "+Z",
+ "height_note": "stud tips at y=0",
+ "ball_radius": 0.11,
+ "meshes": [
+  "Kit_Jersey",
+  "Kit_Shorts",
+  "Kit_Sock_L",
+  "Kit_Sock_R",
+  "Foot_L",
+  "Foot_R",
+  "Head",
+  "Arm_L",
+  "Arm_R",
+  "Hand_L",
+  "Hand_R",
+  "Leg_L",
+  "Leg_R",
+  "Eye_L",
+  "Eye_R",
+  "Eyebrows",
+  "Eyelashes",
+  "Teeth",
+  "Hair"
+ ],
+ "bones": {
+  "Hips": {
+   "parent": null,
+   "world_position": [
+    0.0,
+    0.991,
+    0.005
+   ]
+  },
+  "Spine": {
+   "parent": "Hips",
+   "world_position": [
+    0.0,
+    1.106,
+    0.02
+   ]
+  },
+  "Chest": {
+   "parent": "Spine",
+   "world_position": [
+    0.0,
+    1.266,
+    0.015
+   ]
+  },
+  "Neck": {
+   "parent": "Chest",
+   "world_position": [
+    0.0,
+    1.556,
+    0.005
+   ]
+  },
+  "Head": {
+   "parent": "Neck",
+   "world_position": [
+    0.0,
+    1.676,
+    0.03
+   ]
+  },
+  "LeftShoulder": {
+   "parent": "Chest",
+   "world_position": [
+    0.03,
+    1.476,
+    0.0
+   ]
+  },
+  "LeftUpperArm": {
+   "parent": "LeftShoulder",
+   "world_position": [
+    0.185,
+    1.486,
+    -0.005
+   ]
+  },
+  "LeftLowerArm": {
+   "parent": "LeftUpperArm",
+   "world_position": [
+    0.36,
+    1.321,
+    0.025
+   ]
+  },
+  "LeftHand": {
+   "parent": "LeftLowerArm",
+   "world_position": [
+    0.485,
+    1.196,
+    0.215
+   ]
+  },
+  "LeftUpperLeg": {
+   "parent": "Hips",
+   "world_position": [
+    0.095,
+    0.961,
+    0.0
+   ]
+  },
+  "LeftLowerLeg": {
+   "parent": "LeftUpperLeg",
+   "world_position": [
+    0.16,
+    0.546,
+    0.012
+   ]
+  },
+  "LeftFoot": {
+   "parent": "LeftLowerLeg",
+   "world_position": [
+    0.208,
+    0.106,
+    -0.01
+   ]
+  },
+  "LeftToes": {
+   "parent": "LeftFoot",
+   "world_position": [
+    0.212,
+    0.046,
+    0.12
+   ]
+  },
+  "RightShoulder": {
+   "parent": "Chest",
+   "world_position": [
+    -0.03,
+    1.476,
+    0.0
+   ]
+  },
+  "RightUpperArm": {
+   "parent": "RightShoulder",
+   "world_position": [
+    -0.185,
+    1.486,
+    -0.005
+   ]
+  },
+  "RightLowerArm": {
+   "parent": "RightUpperArm",
+   "world_position": [
+    -0.36,
+    1.321,
+    0.025
+   ]
+  },
+  "RightHand": {
+   "parent": "RightLowerArm",
+   "world_position": [
+    -0.485,
+    1.196,
+    0.215
+   ]
+  },
+  "RightUpperLeg": {
+   "parent": "Hips",
+   "world_position": [
+    -0.095,
+    0.961,
+    0.0
+   ]
+  },
+  "RightLowerLeg": {
+   "parent": "RightUpperLeg",
+   "world_position": [
+    -0.16,
+    0.546,
+    0.012
+   ]
+  },
+  "RightFoot": {
+   "parent": "RightLowerLeg",
+   "world_position": [
+    -0.208,
+    0.106,
+    -0.01
+   ]
+  },
+  "RightToes": {
+   "parent": "RightFoot",
+   "world_position": [
+    -0.212,
+    0.046,
+    0.12
+   ]
+  },
+  "LeftEye": {
+   "parent": "Head",
+   "world_position": [
+    0.032,
+    1.7713,
+    0.1428
+   ]
+  },
+  "RightEye": {
+   "parent": "Head",
+   "world_position": [
+    -0.032,
+    1.7713,
+    0.1428
+   ]
+  }
+ },
+ "sockets": {
+  "Socket_Ball_Foot_L": {
+   "parent_bone": "LeftFoot",
+   "world_position": [
+    0.212,
+    0.11,
+    0.345
+   ]
+  },
+  "Socket_Ball_Foot_R": {
+   "parent_bone": "RightFoot",
+   "world_position": [
+    -0.212,
+    0.11,
+    0.345
+   ]
+  },
+  "Socket_Ball_Head": {
+   "parent_bone": "Head",
+   "world_position": [
+    0,
+    1.825,
+    0.27
+   ]
+  }
+ },
+ "colliders": [
+  {
+   "bone": "Hips",
+   "shape": "capsule",
+   "radius": 0.13,
+   "start": [
+    0,
+    0,
+    0
+   ],
+   "end": [
+    0.0,
+    0.115,
+    0.015
+   ],
+   "use": "ragdoll"
+  },
+  {
+   "bone": "Spine",
+   "shape": "capsule",
+   "radius": 0.125,
+   "start": [
+    0,
+    0,
+    0
+   ],
+   "end": [
+    0.0,
+    0.16,
+    -0.005
+   ],
+   "use": "ragdoll"
+  },
+  {
+   "bone": "Chest",
+   "shape": "capsule",
+   "radius": 0.14,
+   "start": [
+    0,
+    0,
+    0
+   ],
+   "end": [
+    0.0,
+    0.29,
+    -0.01
+   ],
+   "use": "ragdoll"
+  },
+  {
+   "bone": "Neck",
+   "shape": "capsule",
+   "radius": 0.055,
+   "start": [
+    0,
+    0,
+    0
+   ],
+   "end": [
+    0.0,
+    0.12,
+    0.025
+   ],
+   "use": "ragdoll"
+  },
+  {
+   "bone": "Head",
+   "shape": "sphere",
+   "radius": 0.105,
+   "center": [
+    0.0,
+    0.118,
+    0.025
+   ],
+   "use": "ragdoll, ball contact (header)"
+  },
+  {
+   "bone": "LeftUpperArm",
+   "shape": "capsule",
+   "radius": 0.052,
+   "start": [
+    0,
+    0,
+    0
+   ],
+   "end": [
+    0.175,
+    -0.165,
+    0.03
+   ],
+   "use": "ragdoll"
+  },
+  {
+   "bone": "LeftLowerArm",
+   "shape": "capsule",
+   "radius": 0.04,
+   "start": [
+    0,
+    0,
+    0
+   ],
+   "end": [
+    0.125,
+    -0.125,
+    0.19
+   ],
+   "use": "ragdoll"
+  },
+  {
+   "bone": "LeftHand",
+   "shape": "capsule",
+   "radius": 0.04,
+   "start": [
+    0,
+    0,
+    0
+   ],
+   "end": [
+    0.085,
+    -0.08,
+    0.115
+   ],
+   "use": "ragdoll"
+  },
+  {
+   "bone": "LeftUpperLeg",
+   "shape": "capsule",
+   "radius": 0.08,
+   "start": [
+    0,
+    0,
+    0
+   ],
+   "end": [
+    0.065,
+    -0.415,
+    0.012
+   ],
+   "use": "ragdoll, ball contact (thigh)"
+  },
+  {
+   "bone": "LeftLowerLeg",
+   "shape": "capsule",
+   "radius": 0.055,
+   "start": [
+    0,
+    0,
+    0
+   ],
+   "end": [
+    0.048,
+    -0.44,
+    -0.022
+   ],
+   "use": "ragdoll, ball contact (shin)"
+  },
+  {
+   "bone": "LeftFoot",
+   "shape": "capsule",
+   "radius": 0.05,
+   "start": [
+    0,
+    0,
+    0
+   ],
+   "end": [
+    0.004,
+    -0.04,
+    0.13
+   ],
+   "use": "ragdoll, ball contact (kick)"
+  },
+  {
+   "bone": "LeftToes",
+   "shape": "capsule",
+   "radius": 0.035,
+   "start": [
+    0,
+    0,
+    0
+   ],
+   "end": [
+    0.0,
+    0.0,
+    0.07
+   ],
+   "use": "ball contact (toe)"
+  },
+  {
+   "bone": "RightUpperArm",
+   "shape": "capsule",
+   "radius": 0.052,
+   "start": [
+    0,
+    0,
+    0
+   ],
+   "end": [
+    -0.175,
+    -0.165,
+    0.03
+   ],
+   "use": "ragdoll"
+  },
+  {
+   "bone": "RightLowerArm",
+   "shape": "capsule",
+   "radius": 0.04,
+   "start": [
+    0,
+    0,
+    0
+   ],
+   "end": [
+    -0.125,
+    -0.125,
+    0.19
+   ],
+   "use": "ragdoll"
+  },
+  {
+   "bone": "RightHand",
+   "shape": "capsule",
+   "radius": 0.04,
+   "start": [
+    0,
+    0,
+    0
+   ],
+   "end": [
+    -0.085,
+    -0.08,
+    0.115
+   ],
+   "use": "ragdoll"
+  },
+  {
+   "bone": "RightUpperLeg",
+   "shape": "capsule",
+   "radius": 0.08,
+   "start": [
+    0,
+    0,
+    0
+   ],
+   "end": [
+    -0.065,
+    -0.415,
+    0.012
+   ],
+   "use": "ragdoll, ball contact (thigh)"
+  },
+  {
+   "bone": "RightLowerLeg",
+   "shape": "capsule",
+   "radius": 0.055,
+   "start": [
+    0,
+    0,
+    0
+   ],
+   "end": [
+    -0.048,
+    -0.44,
+    -0.022
+   ],
+   "use": "ragdoll, ball contact (shin)"
+  },
+  {
+   "bone": "RightFoot",
+   "shape": "capsule",
+   "radius": 0.05,
+   "start": [
+    0,
+    0,
+    0
+   ],
+   "end": [
+    -0.004,
+    -0.04,
+    0.13
+   ],
+   "use": "ragdoll, ball contact (kick)"
+  },
+  {
+   "bone": "RightToes",
+   "shape": "capsule",
+   "radius": 0.035,
+   "start": [
+    0,
+    0,
+    0
+   ],
+   "end": [
+    0.0,
+    0.0,
+    0.07
+   ],
+   "use": "ball contact (toe)"
+  }
+ ],
+ "animations": [
+  "Idle",
+  "Kick_R"
+ ]
+}
