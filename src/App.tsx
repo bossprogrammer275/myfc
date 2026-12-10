@@ -121,6 +121,7 @@ export default function App() {
         <div className="control-row"><kbd>Q</kbd><span>Pass with nearest foot</span></div>
         <div className="control-row"><kbd>G</kbd><span>Force left-foot pass</span></div>
         <div className="control-row"><kbd>H</kbd><span>Header when ball is close</span></div>
+        <div className="control-row"><kbd>K</kbd><span>Knuckleball on next shot</span></div>
         <div className="control-row"><kbd>T</kbd><span>Turn with the ball</span></div>
         <div className="control-row"><kbd>R</kbd><span>Reset player and ball</span></div>
         <p className="hint">Approach a slow ball to take possession. The ball is held by a spring-damped foot socket, not parented to the player.</p>
