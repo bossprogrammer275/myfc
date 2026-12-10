@@ -1046,7 +1046,7 @@ export class FootballScene {
 
   private onAnimationPreview = (event: Event): void => {
     const key = (event as CustomEvent<string>).detail;
-    const states: LocomotionState[] = ['idle', 'walk', 'jog', 'run', 'sprint'];
+    const states: LocomotionState[] = ['idle', 'walk', 'jog', 'run', 'sprint', 'dribble'];
     if (states.includes(key as LocomotionState)) {
       this.previewLocomotion = key as LocomotionState;
       this.previewUntil = this.elapsed + 2.6;

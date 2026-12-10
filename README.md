@@ -69,7 +69,7 @@ Walk, jog and run clips should be cyclic and in-place. Rapier controls world mov
 | T | Turn with the ball |
 | R | Reset player and ball |
 
-The on-screen Animation Visual Test panel previews idle, walk, jog, run, sprint, receive, turns, header, both passes, and both shots. The panel also changes the ball surface physics between dry, wet, and long grass.
+The on-screen Animation Visual Test panel previews idle, walk, jog, run, sprint, dribble, receive, the single turn-with-ball clip, header, both passes, and both shots. The panel also changes the ball surface physics between dry, wet, and long grass.
 
 ## Player movement and ball possession
 
