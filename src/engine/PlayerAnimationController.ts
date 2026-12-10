@@ -11,23 +11,38 @@ export type LocomotionState =
   | 'dribble';
 
 export type KickFoot = 'right' | 'left';
+export type BallAction = 'pass' | 'shoot';
+export type TurnDirection = 'left' | 'right';
 
-type AnimationKey = LocomotionState | 'kickRight' | 'kickLeft';
+type AnimationKey =
+  | LocomotionState
+  | 'passRight'
+  | 'passLeft'
+  | 'shootRight'
+  | 'shootLeft'
+  | 'turnRight'
+  | 'turnLeft'
+  | 'header'
+  | 'receive';
 
 type AnimationAsset = {
   key: AnimationKey;
   file: string;
 };
 
+const ANIMATION_DIRECTORY = '/assets/player/animations/';
+
 const ANIMATION_ASSETS: AnimationAsset[] = [
-  { key: 'idle', file: 'Idle.fbx' },
-  { key: 'walk', file: 'Walk.fbx' },
-  { key: 'jog', file: 'Jog.fbx' },
-  { key: 'run', file: 'Run.fbx' },
-  { key: 'sprint', file: 'Sprint.fbx' },
-  { key: 'dribble', file: 'Dribble.fbx' },
-  { key: 'kickRight', file: 'Kick_Right.fbx' },
-  { key: 'kickLeft', file: 'Kick_Left.fbx' },
+  { key: 'idle', file: 'Offensive Idle.fbx' },
+  { key: 'jog', file: 'Jog Forward.fbx' },
+  { key: 'run', file: 'Jog Forward (1).fbx' },
+  { key: 'passRight', file: 'Soccer Pass.fbx' },
+  { key: 'passLeft', file: 'Soccer Pass (1).fbx' },
+  { key: 'turnRight', file: 'Soccer Spin.fbx' },
+  { key: 'shootRight', file: 'Strike Foward Jog.fbx' },
+  { key: 'shootLeft', file: 'Strike Foward Jog (1).fbx' },
+  { key: 'header', file: 'Header.fbx' },
+  { key: 'receive', file: 'Receive.fbx' },
 ];
 
 const MIXAMO_ALIASES: Record<string, string[]> = {
@@ -60,7 +75,7 @@ const MIXAMO_ALIASES: Record<string, string[]> = {
 };
 
 const FADE_SECONDS = 0.18;
-const ONE_SHOT_FADE_SECONDS = 0.09;
+const ACTION_FADE_SECONDS = 0.09;
 
 function normalizeBoneName(name: string): string {
   return name
@@ -73,10 +88,8 @@ function findSourceBoneName(
   targetBoneName: string,
   sourceBones: THREE.Bone[],
 ): string | undefined {
-  const candidates = [
-    ...(MIXAMO_ALIASES[normalizeBoneName(targetBoneName)] ?? []),
-    targetBoneName,
-  ].map(normalizeBoneName);
+  const aliases = MIXAMO_ALIASES[normalizeBoneName(targetBoneName)] ?? [];
+  const candidates = [...aliases, targetBoneName].map(normalizeBoneName);
 
   for (const candidate of candidates) {
     const match = sourceBones.find(
@@ -112,10 +125,8 @@ function collectSourceSkeleton(root: THREE.Object3D): THREE.Skeleton {
   const bones: THREE.Bone[] = [];
 
   root.traverse((object) => {
-    const candidate = object as THREE.SkinnedMesh;
-    if (candidate.isSkinnedMesh && candidate.skeleton) {
-      skinnedMeshes.push(candidate);
-    }
+    const mesh = object as THREE.SkinnedMesh;
+    if (mesh.isSkinnedMesh && mesh.skeleton) skinnedMeshes.push(mesh);
 
     const bone = object as THREE.Bone;
     if (bone.isBone) bones.push(bone);
@@ -133,8 +144,8 @@ function disposeSource(root: THREE.Object3D): void {
   root.traverse((object) => {
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh) return;
-    mesh.geometry?.dispose();
 
+    mesh.geometry?.dispose();
     const materials = Array.isArray(mesh.material)
       ? mesh.material
       : [mesh.material];
@@ -142,6 +153,50 @@ function disposeSource(root: THREE.Object3D): void {
     for (const material of materials) material?.dispose();
   });
 }
+
+function mirrorSideName(name: string): string {
+  return name
+    .replace(/Left(?=[A-Z])/g, '__MYFC_RIGHT__')
+    .replace(/Right(?=[A-Z])/g, 'Left')
+    .replace(/__MYFC_RIGHT__/g, 'Right');
+}
+
+/**
+ * Mirror a retargeted clip over the player's local sagittal plane.
+ * Left/right bones are exchanged; quaternion and position tracks are reflected.
+ */
+function mirrorClip(source: THREE.AnimationClip, name: string): THREE.AnimationClip {
+  const tracks = source.tracks.map((original) => {
+    const track = original.clone();
+    track.name = mirrorSideName(track.name);
+
+    if (track.name.endsWith('.quaternion')) {
+      for (let i = 0; i < track.values.length; i += 4) {
+        track.values[i + 1] *= -1;
+        track.values[i + 2] *= -1;
+      }
+    } else if (track.name.endsWith('.position')) {
+      for (let i = 0; i < track.values.length; i += 3) {
+        track.values[i] *= -1;
+      }
+    }
+
+    return track;
+  });
+
+  const mirrored = new THREE.AnimationClip(name, source.duration, tracks);
+  mirrored.optimize();
+  return mirrored;
+}
+
+const LOCOMOTION_CLIP: Record<LocomotionState, AnimationKey> = {
+  idle: 'idle',
+  walk: 'jog',
+  jog: 'jog',
+  run: 'run',
+  sprint: 'run',
+  dribble: 'jog',
+};
 
 export class PlayerAnimationController {
   private readonly loader = new FBXLoader();
@@ -182,23 +237,28 @@ export class PlayerAnimationController {
     }
 
     this.mixers.push(...targetSkins.map((skin) => new THREE.AnimationMixer(skin)));
-
     const missing: string[] = [];
 
-    // Load one FBX at a time to keep temporary source rigs out of memory.
+    // Process a single FBX at a time. Some downloads include 19 unnecessary mesh
+    // groups; those meshes are disposed immediately after their animation is retargeted.
     for (const asset of ANIMATION_ASSETS) {
       if (this.disposed) break;
 
       let source: THREE.Group | null = null;
-
       try {
-        source = await this.loader.loadAsync('/assets/animations/' + asset.file);
+        source = await this.loader.loadAsync(
+          ANIMATION_DIRECTORY + encodeURIComponent(asset.file),
+        );
+
         if (this.disposed) {
           disposeSource(source);
           source = null;
           break;
         }
-        const rawClip = (source as THREE.Group & { animations?: THREE.AnimationClip[] }).animations?.[0];
+
+        const rawClip = (source as THREE.Group & {
+          animations?: THREE.AnimationClip[];
+        }).animations?.[0];
 
         if (!rawClip || rawClip.duration <= 0 || rawClip.tracks.length === 0) {
           throw new Error('FBX contains no usable animation clip.');
@@ -227,23 +287,22 @@ export class PlayerAnimationController {
             );
           }
 
-          const requiredFootBones = ['LeftFoot', 'RightFoot'];
-          for (const requiredName of requiredFootBones) {
+          for (const requiredName of ['LeftFoot', 'RightFoot']) {
             const targetBone = targetSkin.skeleton.bones.find(
               (bone) => normalizeBoneName(bone.name) === normalizeBoneName(requiredName),
             );
+
             if (targetBone && !boneMap.has(targetBone.name)) {
               throw new Error(
                 'The FBX does not map ' + requiredName +
-                '. Both foot bones must animate so the named ball sockets stay accurate.',
+                '. Foot bones must animate so the ball sockets stay accurate.',
               );
             }
           }
 
           const hipName =
-            boneMap.get('Hips') ??
-            boneMap.get('Pelvis') ??
-            sourceBones.find((bone) => /hips|pelvis/i.test(bone.name))?.name ??
+            sourceBones.find((bone) => /(^|:)hips$/i.test(bone.name))?.name ??
+            sourceBones.find((bone) => /pelvis/i.test(bone.name))?.name ??
             'hip';
 
           const retargeted = SkeletonUtils.retargetClip(
@@ -268,6 +327,16 @@ export class PlayerAnimationController {
         }
 
         this.clips.set(asset.key, clipsForTarget);
+
+        // The only spin download is duplicated byte-for-byte. Build the opposite
+        // direction by mirroring the actual source clip instead of loading it twice.
+        if (asset.key === 'turnRight') {
+          this.clips.set(
+            'turnLeft',
+            clipsForTarget.map((clip) => mirrorClip(clip, 'turnLeft')),
+          );
+        }
+
         this.loadedCount += 1;
       } catch (error) {
         missing.push(asset.file);
@@ -323,15 +392,32 @@ export class PlayerAnimationController {
     for (const mixer of this.mixers) mixer.update(delta);
   }
 
-  getKickDuration(foot: KickFoot): number {
-    const key: AnimationKey = foot === 'right' ? 'kickRight' : 'kickLeft';
+  getActionDuration(key: AnimationKey): number {
     return this.actions.get(key)?.[0]?.getClip().duration ?? 0;
   }
 
-  playKick(foot: KickFoot): boolean {
-    const key: AnimationKey = foot === 'right' ? 'kickRight' : 'kickLeft';
-    const nextActions = this.actions.get(key);
+  playPass(foot: KickFoot): boolean {
+    return this.playAction(foot === 'right' ? 'passRight' : 'passLeft');
+  }
 
+  playShoot(foot: KickFoot): boolean {
+    return this.playAction(foot === 'right' ? 'shootRight' : 'shootLeft');
+  }
+
+  playTurn(direction: TurnDirection): boolean {
+    return this.playAction(direction === 'right' ? 'turnRight' : 'turnLeft');
+  }
+
+  playHeader(): boolean {
+    return this.playAction('header');
+  }
+
+  playReceive(): boolean {
+    return this.playAction('receive');
+  }
+
+  playAction(key: AnimationKey): boolean {
+    const nextActions = this.actions.get(key);
     if (!nextActions?.length) return false;
 
     const currentAction = this.activeLocomotionActions[0];
@@ -339,8 +425,9 @@ export class PlayerAnimationController {
       const duration = currentAction.getClip().duration;
       this.savedLocomotionPhase =
         duration > 0 ? (currentAction.time % duration) / duration : 0;
+
       for (const action of this.activeLocomotionActions) {
-        action.fadeOut(ONE_SHOT_FADE_SECONDS);
+        action.fadeOut(ACTION_FADE_SECONDS);
       }
     }
 
@@ -360,7 +447,7 @@ export class PlayerAnimationController {
       action.enabled = true;
       action.setEffectiveTimeScale(1);
       action.setEffectiveWeight(0);
-      action.fadeIn(ONE_SHOT_FADE_SECONDS);
+      action.fadeIn(ACTION_FADE_SECONDS);
       action.play();
     }
 
@@ -391,23 +478,15 @@ export class PlayerAnimationController {
     playbackRate: number,
   ): void {
     this.activeLocomotion = state;
-    this.requestedPlaybackRate = THREE.MathUtils.clamp(playbackRate, 0.7, 1.35);
+    this.requestedPlaybackRate = THREE.MathUtils.clamp(playbackRate, 0.55, 1.4);
 
     if (this.oneShotKey) return;
     this.transitionLocomotion(state);
   }
 
   private resolveAvailableKey(state: LocomotionState): AnimationKey | null {
-    const fallbacks: Record<LocomotionState, AnimationKey[]> = {
-      idle: ['idle'],
-      walk: ['walk', 'jog', 'run', 'idle'],
-      jog: ['jog', 'run', 'walk', 'idle'],
-      run: ['run', 'jog', 'walk', 'idle'],
-      sprint: ['sprint', 'run', 'jog', 'walk'],
-      dribble: ['dribble', 'run', 'jog', 'walk'],
-    };
-
-    return fallbacks[state].find((key) => this.actions.has(key)) ?? null;
+    const key = LOCOMOTION_CLIP[state];
+    return this.actions.has(key) ? key : null;
   }
 
   private transitionLocomotion(state: LocomotionState): void {
@@ -452,7 +531,7 @@ export class PlayerAnimationController {
   }
 
   private finishOneShot(): void {
-    for (const action of this.oneShotActions) action.fadeOut(ONE_SHOT_FADE_SECONDS);
+    for (const action of this.oneShotActions) action.fadeOut(ACTION_FADE_SECONDS);
 
     this.oneShotKey = null;
     this.oneShotActions = [];
@@ -461,7 +540,6 @@ export class PlayerAnimationController {
     const state = this.activeLocomotion;
     const key = this.resolveAvailableKey(state);
     const actions = key ? this.actions.get(key) : undefined;
-
     if (!key || !actions?.length) return;
 
     this.activeLocomotionKey = key;
