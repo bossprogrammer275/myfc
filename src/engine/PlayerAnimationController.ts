@@ -174,6 +174,8 @@ export class PlayerAnimationController {
   }
 
   async load(playerRoot: THREE.Object3D): Promise<string[]> {
+    if (this.disposed) return [];
+
     const targetSkins = collectTargetSkins(playerRoot);
     if (targetSkins.length === 0) {
       throw new Error('Player GLB has no skinned mesh to receive FBX animations.');
@@ -191,6 +193,11 @@ export class PlayerAnimationController {
 
       try {
         source = await this.loader.loadAsync('/assets/animations/' + asset.file);
+        if (this.disposed) {
+          disposeSource(source);
+          source = null;
+          break;
+        }
         const rawClip = (source as THREE.Group & { animations?: THREE.AnimationClip[] }).animations?.[0];
 
         if (!rawClip || rawClip.duration <= 0 || rawClip.tracks.length === 0) {
@@ -271,7 +278,10 @@ export class PlayerAnimationController {
       }
     }
 
-    if (this.disposed) return missing;
+    if (this.disposed) {
+      this.clips.clear();
+      return missing;
+    }
 
     for (const [key, clipsForTarget] of this.clips) {
       const actionsForKey = clipsForTarget.map((clip, index) => {
