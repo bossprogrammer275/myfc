@@ -118,6 +118,11 @@ export class FootballScene {
       throw new Error('Player metadata contains an invalid ball radius.');
     }
     this.ballRadius = metadata.ball_radius;
+    for (const socketName of Object.values(SOCKETS)) {
+      if (!metadata.sockets?.[socketName]) {
+        throw new Error(`Player physics metadata is missing ${socketName}.`);
+      }
+    }
 
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.world.timestep = FIXED_STEP;
@@ -265,7 +270,11 @@ export class FootballScene {
     if (kickClip) {
       this.kickAction = this.playerMixer.clipAction(kickClip);
       this.kickAction.setLoop(THREE.LoopOnce, 1);
-      this.kickAction.clampWhenFinished = true;
+      this.kickAction.clampWhenFinished = false;
+      this.playerMixer.addEventListener('finished', () => {
+        this.kickAction?.fadeOut(0.1);
+        this.idleAction?.reset().fadeIn(0.14).play();
+      });
     }
 
     this.rightFootSocket = playerGltf.scene.getObjectByName(SOCKETS.rightFoot) ?? null;
