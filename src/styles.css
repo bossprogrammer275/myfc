@@ -1,0 +1,145 @@
+:root {
+  color-scheme: dark;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  background: #0d1712;
+  color: #edf5ef;
+  font-optical-sizing: auto;
+}
+
+* { box-sizing: border-box; }
+
+html, body, #root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body { min-width: 320px; }
+.game-shell { position: relative; width: 100%; height: 100%; overflow: hidden; }
+.game-canvas { display: block; width: 100%; height: 100%; outline: none; }
+
+.topbar {
+  position: absolute;
+  inset: 18px 20px auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  pointer-events: none;
+}
+
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand-mark {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid #496b55;
+  border-radius: 11px;
+  background: rgba(13, 28, 19, .84);
+  color: #c4ff80;
+  font-weight: 900;
+  font-size: 19px;
+}
+.brand strong { display: block; font-size: 14px; letter-spacing: .16em; }
+.brand div > span {
+  display: block;
+  margin-top: 2px;
+  color: #91a699;
+  font-size: 9px;
+  letter-spacing: .13em;
+}
+.connection {
+  max-width: 48vw;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border: 1px solid rgba(177, 209, 184, .16);
+  border-radius: 999px;
+  background: rgba(9, 21, 14, .74);
+  color: #b9cbbd;
+  font-size: 11px;
+  backdrop-filter: blur(12px);
+}
+.status-dot { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: #b2ed69; }
+
+.hud-panel, .controls-panel {
+  position: absolute;
+  border: 1px solid rgba(177, 209, 184, .17);
+  border-radius: 15px;
+  background: rgba(9, 21, 14, .82);
+  backdrop-filter: blur(15px);
+}
+.hud-panel { top: 78px; left: 20px; width: 278px; padding: 15px; }
+.controls-panel { right: 20px; bottom: 22px; width: 282px; padding: 15px; }
+
+.panel-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: #9fb5a4;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .16em;
+}
+.test-tag { color: #c3f584; font-size: 8px; letter-spacing: .1em; }
+.metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 10px; margin-top: 17px; }
+.metric span { display: block; color: #829889; font-size: 8px; letter-spacing: .1em; }
+.metric strong { display: block; margin-top: 4px; font-size: 22px; font-weight: 650; letter-spacing: -.04em; }
+.metric strong small { color: #91a699; font-size: 10px; font-weight: 500; }
+.movement-value { font-size: 16px !important; letter-spacing: 0 !important; }
+
+.control-row { display: flex; align-items: center; gap: 5px; margin-top: 12px; color: #d4e0d7; font-size: 11px; }
+.control-row span { margin-left: 7px; }
+kbd {
+  min-width: 24px;
+  padding: 5px 6px;
+  border: 1px solid #395345;
+  border-radius: 6px;
+  background: #17291e;
+  color: #ecf5ee;
+  text-align: center;
+  font: 700 9px ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+.control-row kbd:first-child:nth-last-child(5) { min-width: 30px; }
+.hint { margin: 14px 0 0; color: #829889; font-size: 10px; line-height: 1.55; }
+.footer-note {
+  position: absolute;
+  left: 50%;
+  bottom: 22px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  transform: translateX(-50%);
+  color: rgba(234, 245, 236, .72);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: .14em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.footer-note i { width: 3px; height: 3px; border-radius: 50%; background: #b7ee80; }
+
+@media (max-width: 700px) {
+  .topbar { inset: 12px 12px auto; }
+  .connection { max-width: 55vw; font-size: 9px; }
+  .hud-panel { top: 66px; left: 12px; width: 210px; padding: 12px; }
+  .metrics { gap: 10px 7px; margin-top: 12px; }
+  .metric strong { font-size: 18px; }
+  .controls-panel { right: 12px; bottom: 44px; width: min(225px, 57vw); padding: 11px; }
+  .control-row { margin-top: 9px; font-size: 9px; gap: 3px; }
+  .control-row span { margin-left: 4px; }
+  .hint { font-size: 9px; }
+  .footer-note { bottom: 13px; font-size: 7px; gap: 7px; }
+}
+
+@media (max-height: 540px) {
+  .hud-panel { top: 62px; }
+  .controls-panel { bottom: 10px; }
+  .hint { display: none; }
+  .metrics { margin-top: 9px; gap: 7px; }
+}
