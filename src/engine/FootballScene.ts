@@ -480,6 +480,7 @@ export class FootballScene {
       this.requestKick('left');
     }
 
+    this.playerVisual.position.copy(this.currentPlayerPosition);
     this.playerVisual.rotation.y = this.currentPlayerYaw;
     this.playerVisual.updateMatrixWorld(true);
 
