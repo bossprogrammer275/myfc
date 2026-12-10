@@ -287,6 +287,7 @@ export class FootballScene {
       this.loader.loadAsync('/assets/player/NPC_Ismail_11.glb'),
       this.loader.loadAsync('/assets/ball/soccer_ball_low-poly_pbr.glb'),
     ]);
+    if (this.disposed) return;
 
     this.playerVisual = new THREE.Group();
     this.playerVisual.add(playerGltf.scene);
@@ -301,6 +302,7 @@ export class FootballScene {
     if (missingAnimations.length > 0) {
       console.warn('[MYFC] Add missing FBX files to public/assets/animations:', missingAnimations);
     }
+    if (this.disposed) return;
 
     this.rightFootSocket = playerGltf.scene.getObjectByName(SOCKETS.rightFoot) ?? null;
     this.leftFootSocket = playerGltf.scene.getObjectByName(SOCKETS.leftFoot) ?? null;
