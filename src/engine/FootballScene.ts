@@ -25,6 +25,7 @@ const SOCKETS: SocketNames = {
 const FIXED_STEP = 1 / 60;
 const BALL_RADIUS = 0.11;
 const BALL_MASS = 0.43;
+type PlayerPhysicsMetadata = { units: string; up: string; forward: string; ball_radius: number; sockets: Record<string, { parent_bone: string; world_position: number[] }> };
 const PLAYER_BODY_CENTER = 0.9;
 const PLAYER_SPEED = 3.2;
 const PLAYER_SPRINT_SPEED = 5.1;
@@ -46,6 +47,7 @@ export class FootballScene {
   private readonly contactTarget = new THREE.Vector3();
   private readonly temporaryVector = new THREE.Vector3();
 
+  private ballRadius = BALL_RADIUS;
   private world!: RAPIER.World;
   private playerBody!: RAPIER.RigidBody;
   private playerCollider!: RAPIER.Collider;
@@ -103,6 +105,19 @@ export class FootballScene {
   async start(): Promise<void> {
     await RAPIER.init();
     if (this.disposed) return;
+
+    const metadataResponse = await fetch('/assets/player/physics_and_sockets.json');
+    if (!metadataResponse.ok) {
+      throw new Error('Player physics metadata is missing. Run pnpm prepare:assets first.');
+    }
+    const metadata = await metadataResponse.json() as PlayerPhysicsMetadata;
+    if (metadata.units !== 'metres' || metadata.up !== '+Y' || metadata.forward !== '+Z') {
+      throw new Error('Player metadata coordinate system is not the expected metre / +Y / +Z setup.');
+    }
+    if (!Number.isFinite(metadata.ball_radius) || metadata.ball_radius <= 0) {
+      throw new Error('Player metadata contains an invalid ball radius.');
+    }
+    this.ballRadius = metadata.ball_radius;
 
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.world.timestep = FIXED_STEP;
@@ -188,7 +203,9 @@ export class FootballScene {
   }
 
   private createPhysicsBodies(): void {
-    const groundBody = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+    const groundBody = this.world.createRigidBody(
+      RAPIER.RigidBodyDesc.fixed().setTranslation(0, -0.1, 0),
+    );
     this.world.createCollider(
       RAPIER.ColliderDesc.cuboid(30, 0.1, 30).setFriction(0.9),
       groundBody,
@@ -206,18 +223,19 @@ export class FootballScene {
     );
     this.characterController = this.world.createCharacterController(0.01);
     this.characterController.setSlideEnabled(true);
+    this.characterController.setApplyImpulsesToDynamicBodies(true);
     this.characterController.setMaxSlopeClimbAngle(Math.PI / 3);
     this.characterController.setMinSlopeSlideAngle(Math.PI / 4);
 
     this.ballBody = this.world.createRigidBody(
       RAPIER.RigidBodyDesc.dynamic()
-        .setTranslation(0, BALL_RADIUS + 0.015, 0.72)
+        .setTranslation(0, this.ballRadius + 0.015, 0.72)
         .setLinearDamping(0.12)
         .setAngularDamping(0.08)
         .setCcdEnabled(true),
     );
     this.world.createCollider(
-      RAPIER.ColliderDesc.ball(BALL_RADIUS)
+      RAPIER.ColliderDesc.ball(this.ballRadius)
         .setMass(BALL_MASS)
         .setFriction(0.72)
         .setRestitution(0.28),
@@ -270,7 +288,7 @@ export class FootballScene {
       throw new Error('Ball GLB has no measurable geometry.');
     }
 
-    const visualScale = (BALL_RADIUS * 2) / longestSide;
+    const visualScale = (this.ballRadius * 2) / longestSide;
     ballGltf.scene.scale.setScalar(visualScale);
     ballGltf.scene.position.set(
       -ballCenter.x * visualScale,
@@ -432,11 +450,11 @@ export class FootballScene {
     socket.updateWorldMatrix(true, false);
     socket.getWorldPosition(target);
 
-    const facing = this.forward.clone().applyAxisAngle(
+    const facing = this.forward.set(0, 0, 1).applyAxisAngle(
       this.up,
       this.playerVisual.rotation.y,
     );
-    target.addScaledVector(facing, BALL_RADIUS);
+    target.addScaledVector(facing, this.ballRadius);
     return true;
   }
 
@@ -449,7 +467,7 @@ export class FootballScene {
       const contactDistance = this.contactTarget.distanceTo(this.ballWorld);
 
       if (contactDistance <= 1.05) {
-        const facing = this.forward.clone().applyAxisAngle(
+        const facing = this.forward.set(0, 0, 1).applyAxisAngle(
           this.up,
           this.playerVisual.rotation.y,
         );
@@ -495,7 +513,7 @@ export class FootballScene {
 
     const direction = this.movementDirection.lengthSq() > 0
       ? this.movementDirection
-      : this.forward.set(0, 0, 1).applyAxisAngle(this.up, this.playerVisual.rotation.y);
+      : this.temporaryVector.set(0, 0, 1).applyAxisAngle(this.up, this.playerVisual.rotation.y);
 
     this.ballBody.applyImpulse({
       x: direction.x * 0.48,
@@ -516,7 +534,7 @@ export class FootballScene {
     this.playerBody.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
 
     this.ballBody.setTranslation(
-      { x: 0, y: BALL_RADIUS + 0.015, z: 0.72 },
+      { x: 0, y: this.ballRadius + 0.015, z: 0.72 },
       true,
     );
     this.ballBody.setLinvel({ x: 0, y: 0, z: 0 }, true);
@@ -547,14 +565,14 @@ export class FootballScene {
   private updateCamera(delta: number): void {
     const playerPosition = this.playerBody.translation();
     this.cameraTarget.set(
-      playerPosition.x,
+      playerPosition.x + Math.sin(this.playerVisual.rotation.y) * 0.5,
       playerPosition.y + 0.35,
-      playerPosition.z,
+      playerPosition.z + Math.cos(this.playerVisual.rotation.y) * 0.5,
     );
     this.cameraDesired.set(
-      playerPosition.x,
+      playerPosition.x - Math.sin(this.playerVisual.rotation.y) * 6.3,
       playerPosition.y + 3.0,
-      playerPosition.z - 6.3,
+      playerPosition.z - Math.cos(this.playerVisual.rotation.y) * 6.3,
     );
 
     const smoothing = 1 - Math.exp(-delta * 5.5);
