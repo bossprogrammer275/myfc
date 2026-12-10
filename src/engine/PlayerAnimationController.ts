@@ -108,20 +108,20 @@ function collectTargetSkins(root: THREE.Object3D): THREE.SkinnedMesh[] {
 }
 
 function collectSourceSkeleton(root: THREE.Object3D): THREE.Skeleton {
-  let skinnedMesh: THREE.SkinnedMesh | null = null;
+  const skinnedMeshes: THREE.SkinnedMesh[] = [];
   const bones: THREE.Bone[] = [];
 
   root.traverse((object) => {
     const candidate = object as THREE.SkinnedMesh;
-    if (!skinnedMesh && candidate.isSkinnedMesh && candidate.skeleton) {
-      skinnedMesh = candidate;
+    if (candidate.isSkinnedMesh && candidate.skeleton) {
+      skinnedMeshes.push(candidate);
     }
 
     const bone = object as THREE.Bone;
     if (bone.isBone) bones.push(bone);
   });
 
-  if (skinnedMesh) return skinnedMesh.skeleton;
+  if (skinnedMeshes.length > 0) return skinnedMeshes[0].skeleton;
   if (bones.length === 0) {
     throw new Error('FBX contains no usable skeleton. Export it with its armature.');
   }
@@ -191,7 +191,7 @@ export class PlayerAnimationController {
 
       try {
         source = await this.loader.loadAsync('/assets/animations/' + asset.file);
-        const rawClip = source.animations[0];
+        const rawClip = (source as THREE.Group & { animations?: THREE.AnimationClip[] }).animations?.[0];
 
         if (!rawClip || rawClip.duration <= 0 || rawClip.tracks.length === 0) {
           throw new Error('FBX contains no usable animation clip.');
@@ -218,6 +218,19 @@ export class PlayerAnimationController {
               'Only ' + mappedCount + '/' + targetBoneCount +
               ' bones matched. Use a Mixamo-compatible FBX rig or add bone aliases.',
             );
+          }
+
+          const requiredFootBones = ['LeftFoot', 'RightFoot'];
+          for (const requiredName of requiredFootBones) {
+            const targetBone = targetSkin.skeleton.bones.find(
+              (bone) => normalizeBoneName(bone.name) === normalizeBoneName(requiredName),
+            );
+            if (targetBone && !boneMap.has(targetBone.name)) {
+              throw new Error(
+                'The FBX does not map ' + requiredName +
+                '. Both foot bones must animate so the named ball sockets stay accurate.',
+              );
+            }
           }
 
           const hipName =
@@ -372,7 +385,7 @@ export class PlayerAnimationController {
 
   private resolveAvailableKey(state: LocomotionState): AnimationKey | null {
     const fallbacks: Record<LocomotionState, AnimationKey[]> = {
-      idle: ['idle', 'walk', 'jog', 'run'],
+      idle: ['idle'],
       walk: ['walk', 'jog', 'run', 'idle'],
       jog: ['jog', 'run', 'walk', 'idle'],
       run: ['run', 'jog', 'walk', 'idle'],
