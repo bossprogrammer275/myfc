@@ -82,6 +82,7 @@ export class FootballScene {
   private previousPlayerYaw = 0;
   private pendingKickFoot: KickFoot | null = null;
   private pendingKickUntil = 0;
+  private dribbleAnimationActive = false;
   private kickRequested = false;
   private leftKickRequested = false;
   private running = false;
@@ -398,6 +399,8 @@ export class FootballScene {
     const z = (this.keys.has('w') || this.keys.has('arrowup') ? 1 : 0)
       - (this.keys.has('s') || this.keys.has('arrowdown') ? 1 : 0);
 
+    this.previousPlayerYaw = this.currentPlayerYaw;
+
     this.inputDirection.set(x, 0, z);
     const hasInput = this.inputDirection.lengthSq() > 0;
     if (hasInput) this.inputDirection.normalize();
@@ -466,8 +469,6 @@ export class FootballScene {
     this.previousPlayerPosition.copy(this.currentPlayerPosition);
     this.previousBallPosition.copy(this.currentBallPosition);
     this.previousBallRotation.copy(this.currentBallRotation);
-    this.previousPlayerYaw = this.currentPlayerYaw;
-
     this.world.step();
     this.elapsed += delta;
 
@@ -508,8 +509,8 @@ export class FootballScene {
     }
 
     this.captureFootSocketPositions();
-    this.movementLabel = this.resolveLocomotionState().toUpperCase();
-    if (this.movementLabel === 'DRIBBLE') this.movementLabel = 'Dribble';
+    const movementState = this.resolveLocomotionState();
+    this.movementLabel = movementState.charAt(0).toUpperCase() + movementState.slice(1);
   }
 
   private approachVector(
@@ -530,8 +531,14 @@ export class FootballScene {
 
   private resolveLocomotionState(): LocomotionState {
     const speed = this.currentVelocity.length();
-    if (speed < 0.12) return 'idle';
-    if (this.keys.has('alt')) return 'walk';
+    if (speed < 0.12) {
+      this.dribbleAnimationActive = false;
+      return 'idle';
+    }
+    if (this.keys.has('alt')) {
+      this.dribbleAnimationActive = false;
+      return 'walk';
+    }
 
     const playerPosition = this.currentPlayerPosition;
     const ballPosition = this.currentBallPosition;
@@ -540,7 +547,16 @@ export class FootballScene {
       playerPosition.z - ballPosition.z,
     );
 
-    if (distanceToBall < 1.3 && speed > 0.7) return 'dribble';
+    // Separate enter/exit radii stop the dribble state flickering at one threshold.
+    if (this.dribbleAnimationActive) {
+      if (distanceToBall > 1.55 || speed < 0.5) {
+        this.dribbleAnimationActive = false;
+      }
+    } else if (distanceToBall < 1.15 && speed > 0.7) {
+      this.dribbleAnimationActive = true;
+    }
+
+    if (this.dribbleAnimationActive) return 'dribble';
     if (speed < 2.15) return 'walk';
     if (speed < 2.95) return 'jog';
     if (speed < 4.25) return 'run';
