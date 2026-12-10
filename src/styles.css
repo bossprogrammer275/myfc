@@ -170,6 +170,7 @@ kbd {
   gap: 5px;
   margin-top: 6px;
 }
+.surface-buttons { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .animation-buttons button {
   min-width: 0;
   padding: 7px 4px;
