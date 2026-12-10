@@ -7,7 +7,34 @@ const EMPTY_HUD: HudSnapshot = {
   ballSpeed: 0,
   distanceToBall: 0,
   movement: 'Idle',
+  possession: false,
+  animationStatus: 'FBX clips loading…',
 };
+
+const LOCOMOTION_PREVIEWS = [
+  ['idle', 'Idle'],
+  ['walk', 'Walk'],
+  ['jog', 'Jog'],
+  ['run', 'Run'],
+  ['sprint', 'Sprint'],
+] as const;
+
+const ACTION_PREVIEWS = [
+  ['receive', 'Receive'],
+  ['turnLeft', 'Turn L'],
+  ['turnRight', 'Turn R'],
+  ['header', 'Header'],
+  ['passRight', 'Pass R'],
+  ['passLeft', 'Pass L'],
+  ['shootRight', 'Shoot R'],
+  ['shootLeft', 'Shoot L'],
+] as const;
+
+function previewAnimation(key: string): void {
+  window.dispatchEvent(
+    new CustomEvent('myfc:animation-preview', { detail: key }),
+  );
+}
 
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -52,7 +79,7 @@ export default function App() {
       <section className="hud-panel" aria-live="polite">
         <div className="panel-heading">
           <span>LIVE TELEMETRY</span>
-          <span className="test-tag">MOVEMENT TEST</span>
+          <span className="test-tag">PLAYER TEST</span>
         </div>
         <div className="metrics">
           <div className="metric">
@@ -68,28 +95,56 @@ export default function App() {
             <strong>{hud.distanceToBall.toFixed(2)} <small>m</small></strong>
           </div>
           <div className="metric">
-            <span>MOVEMENT</span>
-            <strong className="movement-value">{hud.movement}</strong>
+            <span>POSSESSION</span>
+            <strong className="movement-value">{hud.possession ? 'ON' : 'LOOSE'}</strong>
           </div>
         </div>
+        <p className="animation-status">{hud.animationStatus}</p>
       </section>
 
       <aside className="controls-panel">
         <div className="panel-heading">
-          <span>CONTROLS</span>
+          <span>GAMEPLAY CONTROLS</span>
           <span className="test-tag">KEYBOARD</span>
         </div>
-        <div className="control-row"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Move player</span></div>
+        <div className="control-row"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Move / face direction</span></div>
         <div className="control-row"><kbd>ALT</kbd><span>Walk slowly</span></div>
         <div className="control-row"><kbd>SHIFT</kbd><span>Sprint</span></div>
-        <div className="control-row"><kbd>SPACE</kbd><span>Right-foot kick</span></div>
-        <div className="control-row"><kbd>E</kbd><span>Left-foot kick</span></div>
+        <div className="control-row"><kbd>SPACE</kbd><span>Shoot with nearest foot</span></div>
+        <div className="control-row"><kbd>E</kbd><span>Force left-foot shot</span></div>
+        <div className="control-row"><kbd>Q</kbd><span>Pass with nearest foot</span></div>
+        <div className="control-row"><kbd>G</kbd><span>Force left-foot pass</span></div>
+        <div className="control-row"><kbd>H</kbd><span>Header when ball is close</span></div>
+        <div className="control-row"><kbd>T</kbd><span>Turn with the ball</span></div>
         <div className="control-row"><kbd>R</kbd><span>Reset player and ball</span></div>
-        <p className="hint">Keep the ball close while moving to test automatic foot touches. The ball remains a Rapier rigid body.</p>
+        <p className="hint">Approach a slow ball to take possession. The ball is held by a spring-damped foot socket, not parented to the player.</p>
+      </aside>
+
+      <aside className="animation-test-panel">
+        <div className="panel-heading">
+          <span>ANIMATION VISUAL TEST</span>
+          <span className="test-tag">PREVIEW</span>
+        </div>
+        <span className="preview-caption">LOCOMOTION</span>
+        <div className="animation-buttons locomotion-buttons">
+          {LOCOMOTION_PREVIEWS.map(([key, label]) => (
+            <button key={key} type="button" onClick={() => previewAnimation(key)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <span className="preview-caption">FOOTBALL ACTIONS</span>
+        <div className="animation-buttons">
+          {ACTION_PREVIEWS.map(([key, label]) => (
+            <button key={key} type="button" onClick={() => previewAnimation(key)}>
+              {label}
+            </button>
+          ))}
+        </div>
       </aside>
 
       <footer className="footer-note">
-        <span>ONE PLAYER</span><i /> <span>ONE BALL</span><i /> <span>RAPIER PHYSICS</span>
+        <span>ONE PLAYER</span><i /> <span>ONE BALL</span><i /> <span>240 HZ PHYSICS</span>
       </footer>
     </main>
   );
