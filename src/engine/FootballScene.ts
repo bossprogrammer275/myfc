@@ -1046,7 +1046,7 @@ export class FootballScene {
     if (value === 'dry' || value === 'wet' || value === 'longGrass') {
       this.ballSurface = value;
       this.status = 'Ready · ' + value + ' turf · ' + this.animationStatus;
-      this.publishHud(true);
+      if (this.running) this.publishHud(true);
     }
   };
 
