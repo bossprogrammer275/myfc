@@ -11,6 +11,7 @@ export type LocomotionState =
   | 'dribble';
 
 export type KickFoot = 'right' | 'left';
+export type TurnDirection = 'left' | 'right';
 
 export type PlayerAction =
   | 'receive'
@@ -418,6 +419,22 @@ export class PlayerAnimationController {
     return this.playAction(foot === 'right' ? 'shootRight' : 'shootLeft');
   }
 
+  playShoot(foot: KickFoot): boolean {
+    return this.playShot(foot);
+  }
+
+  getPassDuration(foot: KickFoot): number {
+    return this.getActionDuration(foot === 'right' ? 'passRight' : 'passLeft');
+  }
+
+  getShootDuration(foot: KickFoot): number {
+    return this.getActionDuration(foot === 'right' ? 'shootRight' : 'shootLeft');
+  }
+
+  getHeaderDuration(): number {
+    return this.getActionDuration('header');
+  }
+
   playHeader(): boolean {
     return this.playAction('header');
   }
@@ -426,7 +443,7 @@ export class PlayerAnimationController {
     return this.playAction('receive');
   }
 
-  playTurn(direction: 'left' | 'right'): boolean {
+  playTurn(direction: TurnDirection): boolean {
     return this.playAction(direction === 'left' ? 'turnLeft' : 'turnRight');
   }
 
