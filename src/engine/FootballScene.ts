@@ -115,6 +115,10 @@ export class FootballScene {
   private forcedLeftPassRequested = false;
   private headerRequested = false;
   private turnRequested = false;
+  private knuckleballRequested = false;
+  private knuckleballActive = false;
+  private knucklePhaseA = 0;
+  private knucklePhaseB = 0;
 
   private currentPlayerYaw = 0;
   private previousPlayerYaw = 0;
@@ -338,6 +342,7 @@ export class FootballScene {
     if (key === 'g' && !event.repeat) this.forcedLeftPassRequested = true;
     if (key === 'h' && !event.repeat) this.headerRequested = true;
     if (key === 't' && !event.repeat) this.turnRequested = true;
+    if (key === 'k' && !event.repeat) this.knuckleballRequested = true;
     if (key === 'r' && !event.repeat) this.resetRequested = true;
   };
 
@@ -799,13 +804,18 @@ export class FootballScene {
       z: direction.z * BALL_MASS * targetSpeed,
     }, true);
 
+    this.knuckleballActive = action === 'shoot' && this.knuckleballRequested;
+    this.knuckleballRequested = false;
+    this.knucklePhaseA = (this.elapsed * 7.5) % (Math.PI * 2);
+    this.knucklePhaseB = (this.elapsed * 5.3 + 1.7) % (Math.PI * 2);
+
     const spin = this.ballBody.angvel();
     this.spinAxis.crossVectors(direction, this.up).normalize();
     const backspin = (action === 'pass' ? 2.3 : action === 'shoot' ? 4.2 : 1.1) * Math.PI * 2;
     this.ballBody.setAngvel({
-      x: spin.x + this.spinAxis.x * backspin,
-      y: spin.y,
-      z: spin.z + this.spinAxis.z * backspin,
+      x: this.spinAxis.x * backspin,
+      y: 0,
+      z: this.spinAxis.z * backspin,
     }, true);
 
     this.pendingBallAction = null;
@@ -835,6 +845,7 @@ export class FootballScene {
     if (ballSpeed > 8.5 && !travellingTowardPlayer) return;
 
     this.hasPossession = true;
+    this.knuckleballActive = false;
     if (ballSpeed > 1.8 && this.elapsed - this.lastReceiveAt >= 1.6) {
       if (this.animationController.playReceive()) this.lastReceiveAt = this.elapsed;
     }
@@ -909,6 +920,19 @@ export class FootballScene {
             this.magnusDirection.normalize(),
             0.5 * AIR_DENSITY * BALL_CROSS_SECTION * liftCoefficient * speed * speed,
           );
+        }
+      }
+
+      if (this.knuckleballActive && spinRate < 3 && speed > 16) {
+        this.magnusDirection.set(-this.ballVelocity.z, 0, this.ballVelocity.x);
+        if (this.magnusDirection.lengthSq() > 0.000001) {
+          const knuckleForce = 0.5 * AIR_DENSITY * BALL_CROSS_SECTION * 0.09 * speed * speed;
+          this.aerodynamicForce.addScaledVector(
+            this.magnusDirection.normalize(),
+            knuckleForce * Math.sin(this.elapsed * 7.5 + this.knucklePhaseA),
+          );
+          this.aerodynamicForce.y +=
+            0.6 * knuckleForce * Math.sin(this.elapsed * 5.3 + this.knucklePhaseB);
         }
       }
 
