@@ -231,7 +231,10 @@ export class PlayerAnimationController {
     if (this.targetSkins.length === 0) {
       const targetSkins = collectTargetSkins(playerRoot);
       if (targetSkins.length === 0) {
-        throw new Error('Player GLB has no skinned mesh to receive FBX animations.');
+        throw new Error(
+          'Player GLB is not rigged: no SkinnedMesh with a bound skeleton was found. ' +
+          'A static OBJ/GLB cannot be animated by FBX clips; export the player with an armature and skin weights.',
+        );
       }
 
       this.playerRoot = playerRoot;

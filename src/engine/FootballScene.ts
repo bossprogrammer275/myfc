@@ -52,6 +52,15 @@ type GameRenderer = {
   dispose(): void;
 };
 
+function hasBoneAncestor(object: THREE.Object3D): boolean {
+  let parent = object.parent;
+  while (parent) {
+    if ((parent as THREE.Bone).isBone) return true;
+    parent = parent.parent;
+  }
+  return false;
+}
+
 export class FootballScene {
   private renderer: GameRenderer | null = null;
   private rendererBackend = 'WebGL2';
@@ -364,6 +373,24 @@ export class FootballScene {
 
     if (!this.rightFootSocket || !this.leftFootSocket || !this.headSocket) {
       throw new Error('Player GLB is missing one or more named ball sockets.');
+    }
+
+    const detachedSockets = [
+      [SOCKETS.rightFoot, this.rightFootSocket],
+      [SOCKETS.leftFoot, this.leftFootSocket],
+      [SOCKETS.head, this.headSocket],
+    ]
+      .filter((entry): entry is [string, THREE.Object3D] =>
+        !hasBoneAncestor(entry[1]),
+      )
+      .map(([name]) => name);
+
+    if (detachedSockets.length > 0) {
+      throw new Error(
+        'Ball sockets are not attached to animated rig bones: ' +
+        detachedSockets.join(', ') +
+        '. Parent each socket under its matching foot/head bone in the player GLB.',
+      );
     }
 
     this.ballVisual = new THREE.Group();
@@ -950,7 +977,10 @@ export class FootballScene {
       this.currentPlayerPosition.x - ballPosition.x,
       this.currentPlayerPosition.z - ballPosition.z,
     );
-    if (horizontalDistance > 1.3 || ballPosition.y > 1.0) return;
+
+    // A nearby stationary ball must not attach itself to an idle player.
+    // The player must approach it, or the ball must be travelling towards them.
+    if (horizontalDistance > 0.95 || ballPosition.y > 1.0) return;
 
     const toPlayer = this.playerToBall
       .set(
@@ -959,11 +989,21 @@ export class FootballScene {
         this.currentPlayerPosition.z - ballPosition.z,
       )
       .normalize();
-    const travellingTowardPlayer = velocity.x * toPlayer.x + velocity.z * toPlayer.z > 0.25;
+    const travellingTowardPlayer =
+      velocity.x * toPlayer.x + velocity.z * toPlayer.z > 0.25;
+    const playerApproachingBall =
+      this.currentVelocity.length() > 0.45 &&
+      this.movementDirection.x * -toPlayer.x +
+        this.movementDirection.z * -toPlayer.z > 0.35;
+    const ballApproachingPlayer = ballSpeed > 0.35 && travellingTowardPlayer;
+
+    if (!playerApproachingBall && !ballApproachingPlayer) return;
     if (ballSpeed > 8.5 && !travellingTowardPlayer) return;
 
     this.hasPossession = true;
     this.knuckleballActive = false;
+    this.ballBody.setAngvel({ x: 0, y: 0, z: 0 }, true);
+
     if (ballSpeed > 1.8 && this.elapsed - this.lastReceiveAt >= 1.6) {
       if (this.animationController.playReceive()) this.lastReceiveAt = this.elapsed;
     }
@@ -1008,6 +1048,9 @@ export class FootballScene {
       y: acceleration.y * BALL_MASS,
       z: acceleration.z * BALL_MASS,
     }, true);
+
+    // A controlled ball should not accumulate free spin while being held at the foot.
+    this.ballBody.setAngvel({ x: 0, y: 0, z: 0 }, true);
   }
 
   private applyBallAerodynamics(): void {
@@ -1143,6 +1186,11 @@ export class FootballScene {
     }
 
     this.ballBody.setLinvel(velocity, true);
+    if (this.hasPossession) {
+      angular.x = 0;
+      angular.y = 0;
+      angular.z = 0;
+    }
     this.ballBody.setAngvel(angular, true);
   }
 

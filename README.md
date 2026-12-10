@@ -16,6 +16,8 @@ Open the local URL printed by Vite (normally http://localhost:5173).
 
 `pnpm prepare:assets` extracts the player GLB and socket metadata from `NPC_Ismail_11.zip`, copies the football GLB into `public/assets/ball`, and ensures the committed FBX directory exists at `public/assets/player/animations`.
 
+**Rigging requirement:** `NPC_Ismail_11.glb` must contain a real `SkinnedMesh`, a bound armature/skeleton, and skin weights. A static OBJ converted to GLB is not animatable, even when it contains separately named mesh parts. The three ball socket nodes (`Socket_Ball_Foot_R`, `Socket_Ball_Foot_L`, and `Socket_Ball_Head`) must be parented to their corresponding animated rig bones. The runtime now reports a clear error when this requirement is not met.
+
 ## Player FBX pack
 
 The game loads these committed assets from `public/assets/player/animations/`:
