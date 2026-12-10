@@ -314,6 +314,11 @@ export class PlayerAnimationController {
     for (const mixer of this.mixers) mixer.update(delta);
   }
 
+  getKickDuration(foot: KickFoot): number {
+    const key: AnimationKey = foot === 'right' ? 'kickRight' : 'kickLeft';
+    return this.actions.get(key)?.[0]?.getClip().duration ?? 0;
+  }
+
   playKick(foot: KickFoot): boolean {
     const key: AnimationKey = foot === 'right' ? 'kickRight' : 'kickLeft';
     const nextActions = this.actions.get(key);
