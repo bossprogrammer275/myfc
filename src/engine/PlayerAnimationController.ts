@@ -250,7 +250,6 @@ export class PlayerAnimationController {
               hip: hipName,
               hipInfluence: new THREE.Vector3(0, 1, 0),
               preserveBoneMatrix: true,
-              preserveBonePositions: true,
               useTargetMatrix: false,
               useFirstFramePosition: false,
             },
