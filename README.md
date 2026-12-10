@@ -66,6 +66,7 @@ Walk, jog and run clips should be cyclic and in-place. Rapier controls world mov
 | Q | Pass using the nearest foot socket |
 | G | Force left-foot pass |
 | H | Header when the ball is close to the head socket |
+| K | Enable knuckleball physics for the next shot |
 | T | Turn with the ball |
 | R | Reset player and ball |
 
